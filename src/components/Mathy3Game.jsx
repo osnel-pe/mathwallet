@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import QuestionPanel from '../mathy3/QuestionPanel'
 import { WORLDS, LEVEL_COUNT, levelTitle, MECHANICS } from '../mathy3/content'
 import { createState, stepWorld, solveGate, applyDamage, HEIGHT, ROOM } from '../mathy3/engine'
 import { renderWorld } from '../mathy3/render'
@@ -107,7 +108,10 @@ function SuperMathyGame({
   }, [])
   const mobile = useMobileConsole(() => {
     clearInput()
-    if (modeRef.current === 'playing') { modeRef.current = 'paused'; setMode('paused') }
+    if (modeRef.current === 'playing') {
+      modeRef.current = 'paused'
+      setMode('paused')
+    }
     audio.current?.setEnabled(false)
     audio.current?.setMusic(false)
   })
@@ -122,12 +126,24 @@ function SuperMathyGame({
     if (!soundRef.current) return
     audio.current ||= new MathyAudio()
     audio.current.setEnabled(true)
-    audio.current.resume().then(ok => {
-      if (!alive.current) return
-      setAudioReady(ok)
-      audio.current?.setEnabled(soundRef.current && !mobileBlocked.current && !lockRef.current && !document.hidden)
-      audio.current?.setMusic(soundRef.current && !mobileBlocked.current && !lockRef.current && modeRef.current === 'playing')
-    }).catch(() => {if (alive.current) setAudioReady(false)})
+    audio.current
+      .resume()
+      .then((ok) => {
+        if (!alive.current) return
+        setAudioReady(ok)
+        audio.current?.setEnabled(
+          soundRef.current && !mobileBlocked.current && !lockRef.current && !document.hidden,
+        )
+        audio.current?.setMusic(
+          soundRef.current &&
+            !mobileBlocked.current &&
+            !lockRef.current &&
+            modeRef.current === 'playing',
+        )
+      })
+      .catch(() => {
+        if (alive.current) setAudioReady(false)
+      })
   }
   function toggleSound() {
     const next = !sound || !audioReady
@@ -138,12 +154,24 @@ function SuperMathyGame({
     audio.current.setEnabled(next)
     if (!next) audio.current.setMusic(false)
     else {
-      audio.current.resume().then(ok => {
-        if (!alive.current) return
-        setAudioReady(ok)
-        if(ok) {audio.current?.play('ui'); audio.current?.setMusic(modeRef.current === 'playing' && !mobileBlocked.current && !lockRef.current)}
-        else setMessage('Toca el botón de audio para volver a intentarlo y revisa el volumen multimedia.')
-      }).catch(() => {if(alive.current) setAudioReady(false)})
+      audio.current
+        .resume()
+        .then((ok) => {
+          if (!alive.current) return
+          setAudioReady(ok)
+          if (ok) {
+            audio.current?.play('ui')
+            audio.current?.setMusic(
+              modeRef.current === 'playing' && !mobileBlocked.current && !lockRef.current,
+            )
+          } else
+            setMessage(
+              'Toca el botón de audio para volver a intentarlo y revisa el volumen multimedia.',
+            )
+        })
+        .catch(() => {
+          if (alive.current) setAudioReady(false)
+        })
     }
   }
   async function enterMobile() {
@@ -329,7 +357,11 @@ function SuperMathyGame({
       if (modeRef.current === 'playing') setMode('paused')
     }
     const hidden = () => {
-      if (document.hidden) { blur(); audio.current?.setEnabled(false); audio.current?.setMusic(false) }
+      if (document.hidden) {
+        blur()
+        audio.current?.setEnabled(false)
+        audio.current?.setMusic(false)
+      }
     }
     const fs = () => setFull(!!document.fullscreenElement)
     window.addEventListener('blur', blur)
@@ -387,7 +419,13 @@ function SuperMathyGame({
     }
   }
   function start(index) {
-    if (mobileBlocked.current || lockRef.current || !accountRef.current || index > accountRef.current.desbloqueado) return
+    if (
+      mobileBlocked.current ||
+      lockRef.current ||
+      !accountRef.current ||
+      index > accountRef.current.desbloqueado
+    )
+      return
     const op = api.current.prepare('begin', index)
     transact(op, (result) => {
       const s = createState(index, {
@@ -428,23 +466,55 @@ function SuperMathyGame({
   }
   openRef.current = openGate
   function answerQuestion() {
-    if (answer == null || feedback?.correct) return
+    if (answer == null || feedback?.opened || challenge?.fallidas?.includes(answer)) return
     const q = challenge
     const op = api.current.prepare('answer', level, q.id, answer)
     transact(op, (result) => {
-      if (result.correcto) {
-        solveGate(engine.current, q.id)
-        updateHud()
-        beep('correct')
-      } else beep('wrong')
+      const opened = !!result.puerta_abierta
+      const s = engine.current
+      if (opened) solveGate(s, q.id)
+      if (result.corazon_perdido) {
+        // Mostrar primero la respuesta; el reinicio físico espera a que el alumno continúe.
+        s.hearts = result.reinicio ? 0 : result.estado.corazones
+        s.player.invincible = 1.7
+      }
+      updateHud()
+      beep(result.correcto ? 'correct' : result.agotado ? 'damage' : 'wrong')
+      setChallenge({
+        ...q,
+        intentos_usados: result.intentos_usados,
+        intentos_restantes: result.intentos_restantes,
+        fallidas: result.fallidas || [],
+      })
       setFeedback({
         correct: result.correcto,
+        opened,
+        exhausted: result.agotado,
+        correctAnswer: result.respuesta_correcta,
         text: result.explicacion,
-        delta: result.delta,
-        repeated: result.repetido,
+        delta: result.repetido ? 0 : result.delta,
+        restart: result.reinicio,
+        savedHearts: result.estado.corazones,
       })
       setMode('challenge')
     })
+  }
+  function continueAfterQuestion() {
+    if (!feedback?.opened || lockRef.current || mobileBlocked.current) return
+    const s = engine.current
+    if (feedback.restart) {
+      applyDamage(s, feedback.savedHearts, true)
+      s.collected = new Set(accountRef.current.diamantes?.[s.level.index] || [])
+    }
+    updateHud()
+    setChallenge(null)
+    setFeedback(null)
+    setAnswer(null)
+    nearRef.current = null
+    setNear(null)
+    clearInput()
+    setMessage('Tu avance está guardado. ¡Sigue explorando!')
+    setMode('playing')
   }
   function damage() {
     const s = engine.current
@@ -603,7 +673,10 @@ function SuperMathyGame({
     input.current[key] = true
   }
   async function fullscreen() {
-    if (mobile.phone) { await enterMobile(); return }
+    if (mobile.phone) {
+      await enterMobile()
+      return
+    }
     try {
       if (document.fullscreenElement) await document.exitFullscreen()
       else await shell.current?.requestFullscreen?.()
@@ -701,10 +774,21 @@ function SuperMathyGame({
   const mechanic = level == null ? null : MECHANICS[engine.current?.level.recipes[room] || 'gap']
   const gradeLabel = account?.grado === 3 ? 'PREPA' : `${account?.grado || '—'}° SECUNDARIA`
   return (
-    <main ref={shell} className={`m3-app sm-app ${full ? 'm3-fullscreen' : ''} ${mobile.phone ? 'sm-phone' : ''} ${level !== null ? 'sm-in-level' : ''}`} onPointerDownCapture={unlockAudio} style={mobile.phone ? {
-      '--sm-vw': `${mobile.width}px`, '--sm-vh': `${mobile.height}px`,
-      '--sm-vx': `${mobile.left}px`, '--sm-vy': `${mobile.top}px`
-    } : undefined}>
+    <main
+      ref={shell}
+      className={`m3-app sm-app ${full ? 'm3-fullscreen' : ''} ${mobile.phone ? 'sm-phone' : ''} ${level !== null ? 'sm-in-level' : ''}`}
+      onPointerDownCapture={unlockAudio}
+      style={
+        mobile.phone
+          ? {
+              '--sm-vw': `${mobile.width}px`,
+              '--sm-vh': `${mobile.height}px`,
+              '--sm-vx': `${mobile.left}px`,
+              '--sm-vy': `${mobile.top}px`,
+            }
+          : undefined
+      }
+    >
       <header className="m3-header">
         <button
           disabled={busy.current || mode === 'sync'}
@@ -726,15 +810,35 @@ function SuperMathyGame({
           {sound && audioReady ? '♫' : '♪'}
         </button>
       </header>
-      {mobile.blocked && <div className="sm-mobile-gate" role="dialog" aria-modal="true" aria-label="Modo consola móvil">
-        <div className="sm-rotate-icon" aria-hidden="true">↻<span>▯</span></div>
-        <span className="sm-console-eyebrow">SUPER MATHY · POCKET CONSOLE</span>
-        <h1>{mobile.portrait ? 'Gira tu teléfono' : 'Tu consola está lista'}</h1>
-        <p>{mobile.portrait ? 'Para jugar, coloca el teléfono en horizontal. Así tienes todo el mundo y tus controles a mano.' : 'Controles para ambos pulgares. Música, saltos y diamantes con sonido. Toca para empezar.'}</p>
-        <button className="m3-primary" onClick={enterMobile}>{mobile.portrait ? 'Activar pantalla de juego' : 'Jugar · activar pantalla y audio ▶'}</button>
-        <small>Si tu navegador no permite pantalla completa, usaremos todo el espacio disponible. Para ocultar las barras en iPhone, abre la app desde la pantalla de inicio.</small>
-        <button className="m3-text-button" onClick={onBack}>← Volver a las aventuras</button>
-      </div>}
+      {mobile.blocked && (
+        <div
+          className="sm-mobile-gate"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Modo consola móvil"
+        >
+          <div className="sm-rotate-icon" aria-hidden="true">
+            ↻<span>▯</span>
+          </div>
+          <span className="sm-console-eyebrow">SUPER MATHY · POCKET CONSOLE</span>
+          <h1>{mobile.portrait ? 'Gira tu teléfono' : 'Tu consola está lista'}</h1>
+          <p>
+            {mobile.portrait
+              ? 'Para jugar, coloca el teléfono en horizontal. Así tienes todo el mundo y tus controles a mano.'
+              : 'Controles para ambos pulgares. Música, saltos y diamantes con sonido. Toca para empezar.'}
+          </p>
+          <button className="m3-primary" onClick={enterMobile}>
+            {mobile.portrait ? 'Activar pantalla de juego' : 'Jugar · activar pantalla y audio ▶'}
+          </button>
+          <small>
+            Si tu navegador no permite pantalla completa, usaremos todo el espacio disponible. Para
+            ocultar las barras en iPhone, abre la app desde la pantalla de inicio.
+          </small>
+          <button className="m3-text-button" onClick={onBack}>
+            ← Volver a las aventuras
+          </button>
+        </div>
+      )}
       {creditNotice && (
         <div
           key={creditNotice.id}
@@ -892,12 +996,45 @@ function SuperMathyGame({
         </div>
       ) : (
         <div className="m3-game-content">
-          {mobile.phone && <nav className="sm-console-toolbar" aria-label="Control de partida">
-            <button disabled={mode === 'sync' || busy.current} onClick={() => {beep('ui'); navigate('map')}} aria-label="Volver al mapa">‹ <span>Mapa</span></button>
-            <div><b>SUPER MATHY</b><small>{world.name} · {levelTitle(level)}</small></div>
-            <button disabled={mode === 'sync'} onClick={() => {clearInput(); beep('ui'); setMode('paused')}} aria-label="Pausar partida">Ⅱ<span>PAUSA</span></button>
-            <button onClick={toggleSound} aria-label={sound && audioReady ? 'Silenciar audio' : 'Activar audio'} aria-pressed={sound}>{sound && audioReady ? '♫' : '♪'}<span>{sound && audioReady ? 'ON' : 'TOCA'}</span></button>
-          </nav>}
+          {mobile.phone && (
+            <nav className="sm-console-toolbar" aria-label="Control de partida">
+              <button
+                disabled={mode === 'sync' || busy.current}
+                onClick={() => {
+                  beep('ui')
+                  navigate('map')
+                }}
+                aria-label="Volver al mapa"
+              >
+                ‹ <span>Mapa</span>
+              </button>
+              <div>
+                <b>SUPER MATHY</b>
+                <small>
+                  {world.name} · {levelTitle(level)}
+                </small>
+              </div>
+              <button
+                disabled={mode === 'sync'}
+                onClick={() => {
+                  clearInput()
+                  beep('ui')
+                  setMode('paused')
+                }}
+                aria-label="Pausar partida"
+              >
+                Ⅱ<span>PAUSA</span>
+              </button>
+              <button
+                onClick={toggleSound}
+                aria-label={sound && audioReady ? 'Silenciar audio' : 'Activar audio'}
+                aria-pressed={sound}
+              >
+                {sound && audioReady ? '♫' : '♪'}
+                <span>{sound && audioReady ? 'ON' : 'TOCA'}</span>
+              </button>
+            </nav>
+          )}
 
           <div className="m3-level-bar">
             <button
@@ -990,7 +1127,8 @@ function SuperMathyGame({
                   Volver al mapa
                 </button>
                 <button className="m3-text-button" onClick={toggleSound} aria-pressed={sound}>
-                  Audio: {sound && audioReady ? 'activado · tocar para silenciar' : 'tocar para activar'}
+                  Audio:{' '}
+                  {sound && audioReady ? 'activado · tocar para silenciar' : 'tocar para activar'}
                 </button>
               </GameDialog>
             )}
@@ -1014,64 +1152,24 @@ function SuperMathyGame({
               </GameDialog>
             )}
             {mode === 'challenge' && challenge && (
-              <GameDialog label="Puerta matemática">
-                <div className="m3-challenge-top">
-                  <span>PUERTA {challenge.id} / 50</span>
-                  <span>+4 MC · {challenge.topic}</span>
-                </div>
-                <div className="m3-challenge-title">
-                  <img src="/mathy.png" alt="Mathy" />
-                  <div>
-                    <small>EL CONOCIMIENTO ABRE CAMINOS</small>
-                    <h2>{challenge.question}</h2>
-                  </div>
-                </div>
-                <div className="m3-options">
-                  {challenge.options.map((option, i) => (
-                    <button
-                      key={option}
-                      disabled={feedback?.correct}
-                      aria-pressed={answer === option}
-                      className={`${answer === option ? 'selected' : ''} ${feedback?.correct && answer === option ? 'correct' : ''}`}
-                      onClick={() => {
-                        setAnswer(option)
-                        setFeedback(null)
-                      }}
-                    >
-                      <span>{String.fromCharCode(65 + i)}</span>
-                      {option}
-                    </button>
-                  ))}
-                </div>
-                {feedback && (
-                  <div role="status" className={`m3-feedback ${feedback.correct ? 'success' : ''}`}>
-                    <b>
-                      {feedback.correct
-                        ? feedback.delta === 4
-                          ? '¡Puerta abierta! +4 MC'
-                          : 'Esta puerta ya estaba guardada'
-                        : 'Una pista para ti'}
-                    </b>
-                    <p>{feedback.text}</p>
-                  </div>
-                )}
-                <button
-                  className="m3-primary"
-                  disabled={answer == null}
-                  onClick={() => {
-                    if (feedback?.correct) {
-                      setChallenge(null)
-                      setMode('playing')
-                      nearRef.current = null
-                      setNear(null)
-                    } else answerQuestion()
+              <GameDialog label="Puerta matemática" className="sm-question-dialog">
+                <QuestionPanel
+                  question={challenge}
+                  answer={answer}
+                  feedback={feedback}
+                  hearts={hud.hearts}
+                  onSelect={(option) => {
+                    setAnswer(option)
+                    setFeedback(null)
+                    beep('ui')
                   }}
-                >
-                  {feedback?.correct ? 'Continuar aventura →' : 'Comprobar respuesta'}
-                </button>
-                <button className="m3-text-button" onClick={() => setMode('playing')}>
-                  Volver al camino
-                </button>
+                  onConfirm={answerQuestion}
+                  onContinue={continueAfterQuestion}
+                  onBack={() => {
+                    clearInput()
+                    setMode('playing')
+                  }}
+                />
               </GameDialog>
             )}
             {mode === 'complete' && (
@@ -1139,7 +1237,8 @@ function SuperMathyGame({
                 }}
                 aria-label="Activar mecanismo o abrir puerta"
               >
-                <b>{mobile.phone ? 'B' : 'E'}</b>{mobile.phone && <small>ACCIÓN</small>}
+                <b>{mobile.phone ? 'B' : 'E'}</b>
+                {mobile.phone && <small>ACCIÓN</small>}
               </button>
               <button
                 disabled={mode !== 'playing'}
@@ -1149,7 +1248,8 @@ function SuperMathyGame({
                 }}
                 aria-label="Impulso"
               >
-                <b>{mobile.phone ? 'X' : '⚡'}</b>{mobile.phone && <small>IMPULSO</small>}
+                <b>{mobile.phone ? 'X' : '⚡'}</b>
+                {mobile.phone && <small>IMPULSO</small>}
               </button>
             </div>
             <button
@@ -1176,11 +1276,11 @@ function SuperMathyGame({
     </main>
   )
 }
-function GameDialog({ label, children }) {
+function GameDialog({ label, children, className = '' }) {
   const ref = useRef(null)
   useEffect(() => {
     const before = document.activeElement
-    ref.current?.focus()
+    ref.current?.focus({ preventScroll: true })
     return () => {
       if (before?.isConnected) before.focus()
     }
@@ -1209,14 +1309,14 @@ function GameDialog({ label, children }) {
     }
   }
   return (
-    <div className="m3-dialog-shade">
+    <div className={`m3-dialog-shade ${className ? 'sm-question-shade' : ''}`}>
       <section
         ref={ref}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="m3-dialog"
+        className={`m3-dialog ${className}`}
         onKeyDown={trap}
       >
         {children}

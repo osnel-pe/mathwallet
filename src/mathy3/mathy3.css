@@ -1985,3 +1985,65 @@
   text-shadow: 0 1px 4px #102a30; pointer-events: none;
 }
 .sm-phone .m3-controls button:focus-visible { outline: 2px solid #f7ffd6; outline-offset: 4px; }
+
+/* Preguntas integradas: elección clara, intentos visibles y retroalimentación persistente. */
+.sm-app .sm-question-shade { z-index: 80; padding: 18px; background: #031c2780; backdrop-filter: blur(7px); }
+.sm-app .m3-dialog.sm-question-dialog { width: min(760px,100%); max-width: 760px; max-height: 100%; padding: 0; border-radius: 24px; border: 1px solid #d6f0dc99; background: #f7fbf6; text-align: left; color: #183c34; box-shadow: 0 25px 90px #001b3270; overflow-y: auto; overscroll-behavior: contain; }
+.sm-question { font-family: inherit; }
+.sm-question-header { display: flex; align-items: center; gap: 13px; padding: 20px 25px; background: #103c31; color: #f1f9eb; }
+.sm-question-door { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 14px; border: 1px solid #c1dfaa40; background: #c5edae18; font-size: 26px; }
+.sm-question-header > div:nth-child(2) { flex: 1; min-width: 0; }
+.sm-question-eyebrow { display: block; font-size: 10px; font-weight: 800; letter-spacing: 1.7px; color: #c6e6b5; }
+.sm-question-header p { color: #fff; margin: 5px 0 0; font-size: 13px; line-height: 1.3; }
+.sm-question-reward { padding: 7px 10px; border-radius: 30px; background: #d8edae; color: #254431; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.sm-question-body { padding: 22px 25px 16px; }
+.sm-app .sm-question-prompt h2 { margin: 0; font-size: clamp(18px,2.3vw,24px); line-height: 1.5; letter-spacing: -.3px; text-wrap: pretty; color: #173d34; overflow-wrap: anywhere; }
+.sm-question-attempts { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 17px 0; }
+.sm-question-attempts b { display: block; font-size: 12px; }
+.sm-question-attempts small { display: block; font-size: 11px; color: #657e73; margin-top: 4px; }
+.sm-attempt-dots { display: flex; gap: 7px; }
+.sm-attempt-dots i { width: 11px; height: 11px; border-radius: 50%; border: 1px solid #5c9468; background: #a4d69c; }
+.sm-attempt-dots i.used { background: #d5dcd4; border-color: #bac8bc; }
+.sm-question-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.sm-app .sm-answer { display: grid; grid-template-columns: 28px minmax(0,1fr) 18px; position: relative; align-items: center; gap: 9px; min-height: 62px; padding: 12px; border: 1px solid #c7d7c7; border-radius: 14px; background: #fff; color: #244339; text-align: left; font-size: 16px; line-height: 1.4; box-shadow: 0 2px 0 #dbe5d66b; transition: background .15s,border-color .15s,transform .15s; }
+.sm-app .sm-answer:not(:disabled):hover { border-color: #5b966f; transform: translateY(-1px); }
+.sm-answer-letter { display: grid; place-items: center; height: 28px; width: 28px; background: #eaf0e6; border-radius: 9px; font-size: 11px; font-weight: 800; }
+.sm-answer-text { overflow-wrap: anywhere; }
+.sm-answer-state { color: #246c4b; font-weight: 900; text-align: center; }
+.sm-app .sm-answer.selected { border-color: #2c7f58; box-shadow: 0 0 0 2px #50895b28; background: #eaf5e3; }
+.sm-app .sm-answer.is-wrong:disabled { opacity: 1; background: #f3eeeb; border-color: #dccbc4; color: #856b60; }
+.sm-answer.is-wrong .sm-answer-state { color: #a36c59; }
+.sm-app .sm-answer.is-correct:disabled { opacity: 1; border-color: #388b58; background: #e1f4d7; color: #204b32; box-shadow: 0 0 0 2px #5eab5d25; }
+.sm-answer-caption { grid-column: 2 / 4; margin-top: -4px; font-size: 9px; font-weight: 700; letter-spacing: .3px; }
+.sm-question-feedback { border-top: 1px solid #c6d9c4; padding: 15px 0 0; margin-top: 18px; outline: none; }
+.sm-question-feedback > b { font-size: 15px; color: #3b604c; }
+.sm-question-feedback.is-learning > b { color: #7c5a27; }
+.sm-question-feedback.is-success > b { color: #22683d; }
+.sm-app .sm-question-feedback p { color: #52675a; line-height: 1.55; font-size: 13px; margin: 7px 0 0; }
+.sm-question-feedback small { display: block; color: #6b7f6f; font-size: 11px; margin-top: 8px; }
+.sm-app .sm-question-feedback .sm-correct-answer { color: #1b5938; font-size: 16px; }
+.sm-app .sm-question-feedback .sm-heart-cost { color: #92523c; font-weight: 700; font-size: 12px; }
+.sm-question-footer { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 16px 25px 20px; background: #eaf1e6; border-top: 1px solid #d6e2d0; }
+.sm-question-heart { color: #a55748; font-size: 15px; }
+.sm-question-heart small { display: block; margin-top: 5px; color: #637461; font-size: 10px; line-height: 1.4; }
+.sm-question-footer .m3-primary { margin: 0; width: auto; min-height: 46px; font-size: 12px; padding: 12px 18px; }
+.sm-question-footer .m3-text-button { grid-column: 1 / -1; justify-self: center; min-height: 32px; margin: 0; padding: 0 8px; }
+.sm-phone .sm-question-shade { padding: max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); }
+.sm-phone .sm-question-header { padding: 12px 18px; }
+.sm-phone .sm-question-door { width: 34px; height: 34px; border-radius: 11px; font-size: 21px; }
+.sm-phone .sm-question-body { padding: 14px 18px; }
+.sm-phone .sm-question-prompt h2 { font-size: 18px; line-height: 1.4; }
+.sm-phone .sm-question-attempts { margin: 11px 0; }
+.sm-phone .sm-answer { min-height: 48px; padding: 9px; font-size: 14px; }
+.sm-phone .sm-question-footer { padding: 12px 18px; }
+@media (max-width:480px) { .sm-question-options { grid-template-columns: 1fr; } .sm-question-footer { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion:no-preference) {
+ .sm-question-resolved .sm-question-door { animation: sm-answer-pop .4s ease-out; }
+ .sm-answer.is-correct { animation: sm-answer-pop .3s ease-out; }
+ @keyframes sm-answer-pop { 0% {transform:scale(.94)} 65% {transform:scale(1.025)} 100% {transform:scale(1)} }
+}
+.sm-app .m3-dialog.sm-question-dialog { overflow: hidden; }
+.sm-question { display: flex; flex-direction: column; max-height: min(820px,calc(100dvh - 36px)); }
+.sm-question-header,.sm-question-footer { flex-shrink: 0; }
+.sm-question-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #9db99c #eef5e9; touch-action: pan-y; }
+.sm-phone .sm-question { max-height: calc(var(--sm-vh,100dvh) - 16px); }

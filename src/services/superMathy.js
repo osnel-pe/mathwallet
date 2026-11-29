@@ -32,6 +32,10 @@ export function createSuperMathyApi(studentId) {
           'El servidor todavía no tiene activo el guardado de diamantes. Ejecuta 20261115_super_mathy_diamantes.sql y vuelve a entrar.',
         )
       }
+      if (data?.estado?.reglas_preguntas !== 3)
+        throw Error(
+          'Falta instalar el SQL 20261129_super_mathy_preguntas_tres_intentos.sql. Tu avance se conserva.',
+        )
       token = data.token
       version = data.estado.version
       try {
@@ -77,6 +81,8 @@ export function createSuperMathyApi(studentId) {
 // No comparte progreso, tokens ni movimientos con la API real.
 export function createPracticeApi(questions, grade = 1) {
   let state = {
+      reglas_preguntas: 3,
+      sin_premio: [],
       grado: grade,
       abiertas: [],
       completados: [],
@@ -95,7 +101,8 @@ export function createPracticeApi(questions, grade = 1) {
       nivel: 1,
       ciclo: 'DEMO',
     },
-    done = new Map()
+    done = new Map(),
+    attempts = new Map()
   const serialize = () => {
     const q = questions.find((q) => q.grade === grade && q.id === state.abiertas.length + 1)
     return {
@@ -111,6 +118,9 @@ export function createPracticeApi(questions, grade = 1) {
             options: q.options,
             hint: q.hint,
             blocked: false,
+            intentos_usados: attempts.get(q.id)?.used || 0,
+            intentos_restantes: 3 - (attempts.get(q.id)?.used || 0),
+            fallidas: [...(attempts.get(q.id)?.failed || [])],
           }
         : null,
     }
@@ -135,17 +145,50 @@ export function createPracticeApi(questions, grade = 1) {
       let correct = false,
         restart = false,
         delta = 0,
-        explanation = ''
+        explanation = '',
+        opened = false,
+        exhausted = false,
+        correctAnswer = null,
+        lostHeart = false,
+        attempt = { used: 0, failed: [] }
       if (op.type === 'begin') state.activo = op.level
       if (op.type === 'answer') {
         const q = questions.find((q) => q.grade === grade && q.id === op.gate)
-        correct = String(op.answer) === q.correct
-        explanation = correct ? q.explanation : q.hint
-        if (correct && !state.abiertas.includes(op.gate)) {
-          state.abiertas.push(op.gate)
-          state.reinicio = false
-          state.ganados += 4
-          delta = 4
+        if (!q) throw Error('Falta esta pregunta')
+        const correctValue = q.options.includes(q.correct)
+          ? q.correct
+          : q.options[Number(q.correct)]
+        attempt = attempts.get(op.gate) || { used: 0, failed: [] }
+        if (state.abiertas.includes(op.gate)) {
+          opened = true
+          exhausted = state.sin_premio.includes(op.gate)
+          correct = !exhausted
+          correctAnswer = correctValue
+          explanation = q.explanation
+        } else {
+          if (op.gate !== state.abiertas.length + 1 || !q.options.includes(op.answer))
+            throw Error('Pregunta u opción no válida')
+          if (attempt.used >= 3 || attempt.failed.includes(op.answer))
+            throw Error('Ya probaste esa opción')
+          attempt = { used: attempt.used + 1, failed: [...attempt.failed] }
+          correct = String(op.answer) === correctValue
+          if (!correct) attempt.failed.push(op.answer)
+          attempts.set(op.gate, attempt)
+          exhausted = !correct && attempt.used === 3
+          opened = correct || exhausted
+          explanation = opened ? q.explanation : q.hint
+          if (opened) {
+            correctAnswer = correctValue
+            state.abiertas.push(op.gate)
+            state.reinicio = false
+            if (correct) {
+              delta = 4
+              state.ganados += 4
+            } else {
+              state.sin_premio.push(op.gate)
+              lostHeart = true
+            }
+          }
         }
       }
       if (op.type === 'gems') {
@@ -158,7 +201,7 @@ export function createPracticeApi(questions, grade = 1) {
         state.ganados_diamantes += delta
         state.ganados += delta
       }
-      if (op.type === 'damage') {
+      if (op.type === 'damage' || lostHeart) {
         state.corazones--
         if (state.corazones === 0) {
           state.corazones = 3
@@ -179,6 +222,13 @@ export function createPracticeApi(questions, grade = 1) {
       state.saldo_acumulado = Math.max(0, state.saldo_acumulado + delta)
       const result = {
         correcto: correct,
+        puerta_abierta: opened,
+        agotado: exhausted,
+        respuesta_correcta: correctAnswer,
+        corazon_perdido: lostHeart,
+        intentos_usados: attempt.used,
+        intentos_restantes: 3 - attempt.used,
+        fallidas: [...attempt.failed],
         reinicio: restart,
         delta,
         delta_original: delta,
