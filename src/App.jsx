@@ -21,6 +21,10 @@ import {
 
 import * as XLSX from 'xlsx'
 
+import Grupal from './bonos/Grupal'
+import Calendario, {ClaveJuego} from './bonos/Calendario'
+import Juego from './bonos/Juego'
+import {api as bonosApi} from './bonos/api'
 import MathyControl from './components/MathyControl'
 import StarJourney from './components/StarJourney'
 import './upgrade.css'
@@ -373,6 +377,9 @@ export default function App() {
       'mathwallet_student_id'
     )
 
+    try {
+      Object.keys(sessionStorage).filter(k => k.startsWith('mw:clave-juego:')).forEach(k => sessionStorage.removeItem(k))
+    } catch { /* Almacenamiento no disponible */ }
     await cerrarSesion()
 
     setUser(null)
@@ -403,6 +410,8 @@ export default function App() {
 
   const protectedTeacherScreen =
     [
+      'bono-grupal',
+      'calendario-juego',
       'mathy-control',
       'teacher-home',
       'teacher-scan',
@@ -510,6 +519,8 @@ export default function App() {
           period={
             walletConfig.periodo_actual
           }
+          onGrupal={() => go('bono-grupal')}
+          onCalendario={() => go('calendario-juego')}
           onMathy={() => go('mathy-control')}
           onGroups={() => go('groups')}
           onScan={() => go('teacher-scan')}
@@ -537,6 +548,23 @@ export default function App() {
         )}
       </>
     )
+  }
+
+  if (screen === 'bono-grupal') return (
+    <Shell title="MC grupales" onBack={() => {go('teacher-home');loadStudents()}}>
+      <Grupal api={bonosApi} docente={user.id} students={students} onBack={() => {go('teacher-home');loadStudents()}}/>
+    </Shell>
+  )
+  if (screen === 'calendario-juego') return (
+    <Shell title="Control del juego" onBack={() => go('teacher-home')}>
+      <Calendario api={bonosApi}/>
+    </Shell>
+  )
+  if (screen === 'juego-imagenes' && role === 'student' && student) {
+    const volver = () => openStudent(student.id, 'student-profile')
+    return <Shell title="Juego diario" onBack={volver}>
+      <Juego api={bonosApi} key={student.id} student={student} onBack={volver}/>
+    </Shell>
   }
 
   if (screen === 'mathy-control') return <Shell title="Control de Mathy" onBack={() => go('teacher-home')}><MathyControl /></Shell>
@@ -801,6 +829,7 @@ export default function App() {
     return (
       <>
         <StudentProfile
+          onJuego={() => go('juego-imagenes')}
           onPlay={() => go('mathy-game')}
           student={student}
           movements={movements}
@@ -1262,6 +1291,7 @@ function StudentProfile({
   onRanking,
   onLogout,
   onPlay,
+  onJuego,
   notice
 }) {
   if (!student) return null
@@ -1344,11 +1374,21 @@ function StudentProfile({
           <span className="dashboard-action-icon" aria-hidden="true">🎮</span>
           <span className="dashboard-action-copy">
             <strong>Jugar con Mathy</strong>
-            <small>Dos aventuras · Aprende, avanza y gana MathCoins</small>
+            <small>Tres aventuras · Aprende, avanza y gana MathCoins</small>
           </span>
         </button>
       )}
 
+      {studentHeader && onJuego && (
+        <button type="button" className="main-dashboard-action goals-action" onClick={onJuego}>
+          <span className="dashboard-action-icon"><Coins size={25}/></span>
+          <span className="dashboard-action-copy">
+            <strong>Las cinco imágenes</strong>
+            <small>Un giro gratis por día activo · 4, 8 o 20 MC</small>
+          </span>
+        </button>
+      )}
+      {teacher && <ClaveJuego key={student.id} api={bonosApi} student={student}/>}
       {teacher && (
         <CoinForm
           onMove={onMove}
