@@ -559,8 +559,8 @@ export default function App() {
   )
   if (screen === 'juego-imagenes' && role === 'student' && student) {
     const volver = () => openStudent(student.id, 'student-profile')
-    return <Shell title="Juego diario" onBack={volver}>
-      <Juego api={bonosApi} key={student.id} student={student} onBack={volver}/>
+    return <Shell title="Lucky game" onBack={volver}>
+      <Juego api={bonosApi} key={student.id} student={student}/>
     </Shell>
   }
 
@@ -1381,7 +1381,7 @@ function StudentProfile({
           <span className="dashboard-action-icon"><Coins size={25}/></span>
           <span className="dashboard-action-copy">
             <strong>Lucky game</strong>
-            <small>Consultar disponibilidad · Un giro por día activo</small>
+            <small>Un giro al día</small>
           </span>
         </button>
       )}

@@ -20,23 +20,3 @@
 .mw-bono .bn-options button{flex:1 0 auto}
 .mw-bono .bn-days label{flex:1 1 155px}
 .mw-bono summary{cursor:pointer;font-weight:700}
-.mw-bono .bn-game{text-align:center}
-.mw-bono .bn-game h2{justify-content:center}
-.mw-bono .bn-reels{display:grid;gap:clamp(5px,2vw,12px);grid-template-columns:repeat(3,minmax(0,1fr));background:#051f19;padding:clamp(6px,2vw,14px);border:1px solid #ad9256;border-radius:20px}
-.mw-bono .bn-reel{overflow:hidden;aspect-ratio:1/1.18;background:#fff;border:2px solid #f2cc73;border-radius:13px;position:relative;container-type:inline-size}
-.mw-bono .bn-strip{height:100%;width:100%}
-.mw-bono .bn-picture{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center;min-width:0;background:linear-gradient(#e6f0e8,#fff 22%,#fff 80%,#e6f0e8);padding:5%}
-.mw-bono .bn-picture img{display:block;min-height:0;min-width:0;width:100%;height:100%;object-fit:contain}
-.mw-bono .bn-spinning .bn-strip{animation:bn-spin var(--dur) cubic-bezier(.2,.52,.22,1) forwards}
-@keyframes bn-spin{to{transform:translateY(-1100%)}}
-.mw-bono .bn-prizes{display:grid;grid-template-columns:repeat(3,1fr);color:#d0e8dc;font-size:clamp(.72rem,2.8vw,.95rem);gap:5px}
-.mw-bono .bn-prizes b{display:block;color:#ffdf87;font-size:1.02rem}
-.mw-bono .bn-win b{color:#ffdf87;font-size:1.4rem}
-.mw-bono .bn-win p{margin-top:8px}
-@media(prefers-reduced-motion:reduce){.mw-bono .bn-spinning .bn-strip{animation:none;transform:translateY(-1100%)}}
-
-.mw-bono .bn-status{display:flex;align-items:center;gap:8px;justify-content:center;font-size:1.12rem;font-weight:800;color:#d6ffe7}
-.mw-bono .bn-status.bn-closed{color:#ffe3a1}
-.mw-bono .bn-status svg{flex-shrink:0}
-.mw-bono .bn-game .bn-closed-info{padding:16px 0}
-.mw-bono .bn-game .bn-summary{font-size:.86rem;line-height:1.45}
