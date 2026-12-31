@@ -24,7 +24,7 @@ import * as XLSX from 'xlsx'
 import Grupal from './bonos/Grupal'
 import Vestidor from './atelier/Vestidor'
 import Avatar from './atelier/Avatar'
-import {useAvatars} from './atelier/api'
+import {getAvatar, useAvatars} from './atelier/api'
 import Calendario from './bonos/Calendario'
 import Juego from './bonos/Juego'
 import {api as bonosApi} from './bonos/api'
@@ -316,7 +316,7 @@ export default function App() {
     setProfileRefreshing(true)
     setHistoryLoading(true)
     function displayProfile(foundStudent) {
-      setStudent(foundStudent)
+      setStudent({ ...foundStudent, avatar: getAvatar(foundStudent.id, foundStudent.avatar) })
       if (destination === 'student-profile') {
         localStorage.setItem('mathwallet_student_id', String(foundStudent.id))
         setRole('student')
@@ -341,9 +341,10 @@ export default function App() {
     try {
       const latest = await obtenerAlumno(id)
       if (request !== profileRequest.current) return false
-      if (!cached) displayProfile(latest)
-      else setStudent(latest)
-      setStudents(items => items.map(item => String(item.id) === String(latest.id) ? latest : item))
+      const refreshed = { ...latest, avatar: getAvatar(latest.id, cached?.avatar) }
+      if (!cached) displayProfile(refreshed)
+      else setStudent(refreshed)
+      setStudents(items => items.map(item => String(item.id) === String(latest.id) ? refreshed : item))
       return true
     } catch (error) {
       if (request !== profileRequest.current) return false
@@ -828,7 +829,7 @@ export default function App() {
   if (screen === 'vestidor' && role === 'student' && student) {
     return <Vestidor student={student} key={student.id}
       onSave={data => {
-        const avatar = { modelo: data.modelo, look: data.look }
+        const avatar = getAvatar(student.id, data)
         setStudent(prev => ({ ...prev, avatar, saldo: data.saldo }))
         setStudents(list => list.map(row => String(row.id) === String(student.id)
           ? { ...row, avatar, saldo: data.saldo } : row))

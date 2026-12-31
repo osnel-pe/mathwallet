@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {ArrowLeft,Check,Coins,RotateCcw,X,Shirt} from 'lucide-react'
 import {groups,lookOf,modelOf,options,preset,basket} from './catalogo'
 import Avatar from './Avatar'
-import {atelier} from './api'
+import {atelier,getAvatar,rememberAvatar} from './api'
 import './atelier.css'
 
 function folio(){
@@ -13,10 +13,10 @@ function folio(){
   return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-')
 }
 
-function Choice({item,model,look,owned,onPick}){
+function Choice({item,model,look,owned,onPick,disabled}){
   const chosen=look[item.group]===item.id
   const ownedItem=owned.includes(item.key)
-  return <button className="at-item" aria-pressed={chosen} onClick={onPick} type="button">
+  return <button className="at-item" disabled={disabled} aria-pressed={chosen} onClick={onPick} type="button">
     <span className="at-thumb">
       <Avatar model={model} look={{...look,[item.group]:item.id}} zoom={item.group}/>
       {chosen&&<i><Check size={14} strokeWidth={3}/></i>}
@@ -49,8 +49,9 @@ function Sheet({close,complete,items,balance,total,remaining,busy,error}){
 
 export default function Vestidor({student,onBack,onSave,api=atelier}){
   const id=student.id
-  const [model,setModel]=useState(student.avatar?.modelo||modelOf(student.sexo)||'H')
-  const [saved,setSaved]=useState(()=>lookOf(model,student.avatar?.look))
+  const [initial]=useState(()=>getAvatar(id,student.avatar))
+  const [model,setModel]=useState(initial?.modelo||modelOf(student.sexo)||'H')
+  const [saved,setSaved]=useState(()=>initial?lookOf(model,initial.look):null)
   const [look,setLook]=useState(saved)
   const [wallet,setWallet]=useState(null)
   const [tab,setTab]=useState('ropa')
@@ -64,15 +65,17 @@ export default function Vestidor({student,onBack,onSave,api=atelier}){
   const active=useRef(false)
   const tabs=Object.keys(groups).filter(g=>g!=='aretes'||model==='M')
   const owned=wallet?.owned||[]
-  const toBuy=basket(model,look,owned)
+  const toBuy=look?basket(model,look,owned):[]
   const total=toBuy.reduce((sum,i)=>sum+i.price,0)
   const balance=Number(wallet?.saldo??student.saldo??0)
-  const dirty=Object.keys(saved).some(k=>saved[k]!==look[k])
+  const dirty=!!saved&&Object.keys(saved).some(k=>saved[k]!==look[k])
   const enough=total<=balance
   const change=next=>{setLook(next);receipt.current=null;setError('');setNote('')}
   function applyServerState(data){
     if(!data?.modelo)throw Error('No se pudo identificar el modelo de tu perfil.')
-    const original=lookOf(data.modelo,data.look)
+    const confirmed=rememberAvatar(id,data)
+    if(!confirmed||confirmed.revision>data.revision)throw Error('El vestidor cambió. Vuelve a abrirlo para actualizarlo.')
+    const original=confirmed.look
     setModel(data.modelo)
     setSaved(original)
     setWallet(data)
@@ -100,7 +103,7 @@ export default function Vestidor({student,onBack,onSave,api=atelier}){
     run(async()=>{
       receipt.current??=folio()
       const r=await api.save(id,look,wallet.revision,total,receipt.current)
-      if(!active.current)return
+      if(!active.current){rememberAvatar(id,r);return}
       applyServerState(r)
       receipt.current=null
       close();setNote(total?'Compra guardada · −'+total+' MC':'Avatar guardado')
@@ -121,21 +124,21 @@ export default function Vestidor({student,onBack,onSave,api=atelier}){
     </header>
     <div className="page-content at-content" ref={content}>
       <div className="at-stage">
-        <div className="at-stage-title">Atelier <em>Paris</em></div>
-        <div className="at-figure"><Avatar large model={model} look={look}/></div>
-        <button className="at-reset" type="button" aria-label="Revertir cambios" onClick={()=>change(saved)} disabled={!dirty||busy}><RotateCcw size={17}/></button>
+        <div className="at-stage-title">Outfit <em>Sigma</em></div>
+        <div className="at-figure">{look?<Avatar large model={model} look={look}/>:<span className="at-loading" role="status">{busy?'Cargando avatar…':'Avatar no disponible'}</span>}</div>
+        <button className="at-reset" type="button" aria-label="Revertir cambios" onClick={()=>change(saved)} disabled={!dirty||busy||!wallet}><RotateCcw size={17}/></button>
         <div className="at-presets">
-          <button type="button" disabled={busy} onClick={()=>change(preset(model,'paris',look))}>Elegante</button>
-          <button type="button" disabled={busy} onClick={()=>change(preset(model,'urban',look))}>Urbano</button>
+          <button type="button" disabled={busy||!wallet} onClick={()=>change(preset(model,'paris',look))}>Elegante</button>
+          <button type="button" disabled={busy||!wallet} onClick={()=>change(preset(model,'urban',look))}>Urbano</button>
         </div>
       </div>
       <div className="at-closet">
         <nav aria-label="Categorías del vestidor">{tabs.map(g=>
           <button key={g} type="button" disabled={busy} aria-pressed={g===tab} onClick={()=>{setTab(g);content.current.scrollTop=0}}>{groups[g]}</button>)}</nav>
-        <div className="at-grid" key={tab}>
-          {options(model,tab).map(item=><Choice item={item} model={model} owned={owned} look={look} key={item.id}
-           onPick={()=>{if(!busy)change({...look,[tab]:item.id})}}/>)}
-        </div>
+        {look&&<div className="at-grid" key={tab}>
+          {options(model,tab).map(item=><Choice item={item} model={model} owned={owned} look={look} disabled={busy||!wallet} key={item.id}
+           onPick={()=>{if(!busy&&wallet)change({...look,[tab]:item.id})}}/>)}
+        </div>}
       </div>
     </div>
     <footer className="at-foot">
