@@ -1,3 +1,4 @@
+import KartControl from './KartControl'
 import {
   CalendarDays,
   Coins,
@@ -82,6 +83,8 @@ export default function TeacherDashboard({
             </p>
           )}
         </section>
+
+        <KartControl />
 
         <section className="period-status-card">
           <span className="period-status-icon">

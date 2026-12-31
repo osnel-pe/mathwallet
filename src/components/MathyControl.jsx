@@ -1,3 +1,4 @@
+import KartControl from './KartControl'
 import { useEffect, useState } from 'react'
 import { obtenerBloqueos, cambiarBloqueos } from '../services/mathwallet'
 import { getSuperMathyLocks, setSuperMathyLocks, setSuperMathyGrade } from '../services/superMathy'
@@ -57,6 +58,8 @@ export default function MathyControl() {
   }
   const levels = rows.filter((r) => r.aventura === adventure)
   return (
+    <>
+    <KartControl />
     <section className="mw-control coin-form">
       <span className="eyebrow">EL MAESTRO MARCA EL RITMO</span>
       <h2>Misiones disponibles</h2>
@@ -196,5 +199,6 @@ export default function MathyControl() {
       )}
       {notice && <p role="status">{notice}</p>}
     </section>
+    </>
   )
 }

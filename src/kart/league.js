@@ -71,12 +71,19 @@ export function league(wallet,now=clockNow){
   if(p.pending){p.offline=now()+25000;p.send=()=>{};leave(p);list();return}
   leave(p);people.delete(p.id);list()
  }
+ async function checkAccess(){
+  if(!wallet.access)return
+  const state=await wallet.access()
+  demand(state?.abierto===true,'MathyKart está cerrado por el maestro.')
+ }
  async function start(r){
   demand(r.solo?r.members.length===1:r.members.length>=3,'Se necesitan al menos 3 alumnos para jugar en grupo.')
   demand(!r.starting&&r.members.every(s=>s.ready&&!s.offline),'Todos deben acertar su pregunta antes de arrancar.')
   r.starting=true
   const members=r.members.slice()
   try{
+   await checkAccess()
+   demand(members.length===r.members.length&&members.every(p=>p.room===r&&!p.offline&&p.ready),'Ha cambiado la sala. Comprueba los jugadores.')
    const roster=members.map(p=>p.id).sort().join(',')
    if(r.roster!==roster){r.folio=wallet.uuid();r.roster=roster}
    const raceId=r.folio
@@ -140,6 +147,8 @@ export function league(wallet,now=clockNow){
    if(type==='leave'){leave(p);list();return}
    demand(p.used<fee,'Ya corriste las 50 carreras del periodo.')
    if(type==='create'||type==='join'){
+    await checkAccess()
+    demand(!p.offline&&people.get(p.id)===p,'La conexión se ha cerrado.')
     demand(!p.room&&cars[a.car]&&Number.isInteger(a.car),'Elige primero un coche.')
     p.car=a.car;p.receipt=null
     let r

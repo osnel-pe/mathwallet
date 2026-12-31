@@ -78,6 +78,19 @@ await sim.act(user,{type:'retryPayment'})
 assert.equal(attempts,2);assert.equal(paid,32+user.receipt.bonus)
 await assert.rejects(sim.act(user,{type:'create',car:0,track:0,solo:true}))
 console.log('OK · 20 Mc, 32 monedas sin tope, bonos 10/8/6/4/2, una pregunta, reintento y límite de 50')
+let open=false,charges=0
+const control=league({seed:()=>44,uuid:randomUUID,access:async()=>({abierto:open}),reserve:async()=>{charges++},reward:async(_,p,n,a)=>20+positionPrize(n)+a})
+const pilot=control.add({id:4,name:'Mar',group:'2A',grade:2,period:'2026:1',used:0},()=>{})
+const create={type:'create',track:0,car:0,solo:true}
+await assert.rejects(control.act(pilot,create),/cerrado/)
+open=true;await control.act(pilot,create)
+open=false;await assert.rejects(control.act(pilot,{type:'answer',choice:pilot.q.answer}),/cerrado/)
+assert.equal(charges,0);assert.equal(pilot.used,0)
+open=true;await control.act(pilot,{type:'start'})
+assert.equal(charges,1);assert.ok(pilot.race)
+open=false;control.pulse();assert.ok(pilot.race)
+control.remove(pilot);await new Promise(setImmediate);assert.equal(pilot.receipt.amount,20)
+console.log('OK · cierre, bloqueo de sala previa, reapertura y liquidación de carrera iniciada')
 const port=17937,origin='https://app.example.invalid'
 const temp=mkdtempSync(join(tmpdir(),'mk-test-')),shim=join(temp,'mock.mjs')
 // Solo para el proceso hijo de pruebas; no se incorpora al servidor de producción.
@@ -85,8 +98,11 @@ writeFileSync(shim,`
 const ledger=new Map()
 globalThis.fetch=async(url,opts)=>{
  const json=Response.json
+ if(opts.headers.apikey!=='sb_secret_test-only')throw Error('Falta clave de servicio')
+ if(!url.endsWith('/auth/v1/user')&&opts.headers.Authorization)throw Error('No enviar la clave privada como JWT')
  if(url.endsWith('/auth/v1/user'))return json({id:opts.headers.Authorization.slice(7)})
  const data=JSON.parse(opts.body)
+ if(url.endsWith('mw_kart_estado'))return json({abierto:true,revision:1})
  if(url.endsWith('v3_perfil')){
   if(data.p_uid!=='test-token-0123456789-'+data.p_alumno)return json({}, {status:403})
   const id=String(data.p_alumno)
@@ -100,7 +116,7 @@ globalThis.fetch=async(url,opts)=>{
  throw Error('Solicitud no prevista')
 }
 `)
-const child=spawn(process.execPath,['--import',shim,'server.mjs'],{cwd:import.meta.dirname,env:{PORT:String(port),MATHYKART_ORIGIN:origin,SUPABASE_URL:'https://test.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'test-only'}})
+const child=spawn(process.execPath,['--import',shim,'server.mjs'],{cwd:import.meta.dirname,env:{PORT:String(port),MATHYKART_ORIGIN:origin,SUPABASE_URL:'https://test.supabase.co',SUPABASE_SECRET_KEY:'sb_secret_test-only'}})
 child.stderr.pipe(process.stderr)
 const timeout=setTimeout(()=>{child.kill();rmSync(temp,{recursive:true,force:true});process.exit(2)},32000)
 await new Promise(res=>child.stdout.once('data',res))

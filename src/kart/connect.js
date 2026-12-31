@@ -9,7 +9,7 @@ export function online(url,user,token,receive){
  function connect(){
   if(!active)return
   const ws=new WebSocket(url);socket=ws
-  timeout=setTimeout(()=>ws.close(),9500)
+  timeout=setTimeout(()=>ws.close(),23000)
   ws.onopen=()=>transmit({type:'login',version:3,id:user.id,token})
   ws.onmessage=e=>{
    if(!active||ws!==socket)return

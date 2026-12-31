@@ -55,7 +55,7 @@ export default function MathyLocks({ onChange }) {
       {locked.map(([n, text]) => (
         <details key={n}>
           <summary>
-            Mathy {n} · {rows.filter((r) => r.aventura === n && r.bloqueado).length} niveles
+            {n===3?'Super Mathy':'Mathy '+n} · {rows.filter((r) => r.aventura === n && r.bloqueado).length} {n===3?'puertas':'niveles'}
           </summary>
           <small>{text}</small>
         </details>
