@@ -24,8 +24,7 @@ import * as XLSX from 'xlsx'
 import Grupal from './bonos/Grupal'
 import Vestidor from './atelier/Vestidor'
 import Avatar from './atelier/Avatar'
-import Acceso from './atelier/Acceso'
-import {atelier, useAvatars} from './atelier/api'
+import {useAvatars} from './atelier/api'
 import Calendario from './bonos/Calendario'
 import Juego from './bonos/Juego'
 import {api as bonosApi} from './bonos/api'
@@ -377,9 +376,6 @@ export default function App() {
   }
 
   async function logout() {
-    if (role === 'student' && student) {
-      await atelier.close(student.id).catch(() => {})
-    }
     localStorage.removeItem(
       'mathwallet_student_id'
     )
@@ -1347,7 +1343,6 @@ function StudentProfile({
           </button>}
         </div>
       </section>
-      {teacher && <Acceso key={student.id} id={student.id}/>}
 
       {profileRefreshing && <p className="mw-ranking-note" role="status">Actualizando saldo…</p>}
       {profileError && <div role="alert" className="mw-error"><p>{profileError}</p><button type="button" className="secondary" onClick={onRefresh}>Reintentar actualización</button></div>}

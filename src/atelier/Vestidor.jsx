@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {ArrowLeft,Check,Coins,KeyRound,RotateCcw,X,Shirt} from 'lucide-react'
+import {ArrowLeft,Check,Coins,RotateCcw,X,Shirt} from 'lucide-react'
 import {groups,lookOf,modelOf,options,preset,basket} from './catalogo'
 import Avatar from './Avatar'
 import {atelier} from './api'
@@ -26,9 +26,8 @@ function Choice({item,model,look,owned,onPick}){
   </button>
 }
 
-function Sheet({mode,close,activate,complete,items,total,remaining,busy,error}){
+function Sheet({close,complete,items,balance,total,remaining,busy,error}){
   const dialog=useRef()
-  const [code,setCode]=useState('')
   useEffect(()=>{
     const el=dialog.current
     if(el?.showModal)el.showModal()
@@ -37,21 +36,14 @@ function Sheet({mode,close,activate,complete,items,total,remaining,busy,error}){
   },[])
   return <dialog className="at-sheet" ref={dialog} onCancel={e=>{e.preventDefault();if(!busy)close()}}>
     <button className="at-close" aria-label="Cerrar" disabled={busy} onClick={close}><X size={20}/></button>
-    {mode==='link'?<form onSubmit={e=>{e.preventDefault();activate(code)}}>
-      <KeyRound size={29}/><h2>Vincula tu vestidor</h2>
-      <p>Pide a tu maestro el código de un solo uso para guardar y comprar en este dispositivo.</p>
-      <label>Código del maestro<input autoComplete="off" spellCheck="false" value={code} maxLength="23"
-        placeholder="0000 0000 0000 0000" onChange={e=>setCode(e.target.value.toUpperCase())}/></label>
-      {error&&<p className="at-error" role="alert">{error}</p>}
-      <button className="at-main" disabled={busy||!/^[A-F0-9]{16}$/.test(code.replace(/[\s–-]/g,''))}>{busy?'Vinculando…':'Vincular'}</button>
-    </form>:<>
       <Shirt size={29}/><h2>Confirmar compra</h2>
+      <div className="at-line">Saldo disponible<b>{balance} MC</b></div>
       {items.map(i=><div className="at-line" key={i.key}>{i.label}<b>{i.price} MC</b></div>)}
       <div className="at-line at-total">Total<b>{total} MC</b></div>
-      <p>Te quedarán {remaining} MC disponibles. Tu acumulado no cambia.</p>
+      <div className="at-line at-after">Saldo restante<b>{remaining} MC</b></div>
+      <p>Solo pagas las piezas nuevas. Tus MC acumulados no cambian.</p>
       {error&&<p role="alert" className="at-error">{error}</p>}
       <button className="at-main" onClick={complete} disabled={busy}>{busy?'Guardando…':'Comprar y guardar · '+total+' MC'}</button>
-    </>}
   </dialog>
 }
 
@@ -78,26 +70,20 @@ export default function Vestidor({student,onBack,onSave,api=atelier}){
   const dirty=Object.keys(saved).some(k=>saved[k]!==look[k])
   const enough=total<=balance
   const change=next=>{setLook(next);receipt.current=null;setError('');setNote('')}
-  function applyServerState(data,keepDraft=false){
-    if(!data?.modelo)throw Error('El maestro debe verificar el modelo de tu perfil.')
+  function applyServerState(data){
+    if(!data?.modelo)throw Error('No se pudo identificar el modelo de tu perfil.')
     const original=lookOf(data.modelo,data.look)
     setModel(data.modelo)
     setSaved(original)
     setWallet(data)
-    if(!keepDraft)setLook(original)
-    else setLook(prev=>lookOf(data.modelo,prev))
+    setLook(original)
     if(data.modelo==='H')setTab(prev=>prev==='aretes'?'ropa':prev)
   }
   useEffect(()=>{
     active.current=true
     let current=true
-    Promise.all([api.profiles([id]),api.open(id)]).then(([data,priv])=>{
-      if(!current)return
-      const record=priv||data[String(id)]
-      if(record?.modelo){
-        const base=lookOf(record.modelo,record.look)
-        setModel(record.modelo);setSaved(base);setLook(base);setWallet(priv)
-      }else setError('El maestro debe verificar el modelo de tu perfil.')
+    api.open(id).then(data=>{
+      if(current)applyServerState(data)
     }).catch(e=>{if(current)setError(e.message)}).finally(()=>{if(current)setBusy(false)})
     return ()=>{current=false;active.current=false}
   },[api,id])
@@ -109,14 +95,6 @@ export default function Vestidor({student,onBack,onSave,api=atelier}){
     catch(e){if(active.current)setError(e.message)}
     finally{working.current=false;if(active.current)setBusy(false)}
   }
-  function activate(code){
-    run(async()=>{
-      const session=await api.activate(id,code.replace(/[^a-f0-9]/gi,''))
-      if(!active.current)return
-      applyServerState(session,true)
-      close();setNote('Dispositivo vinculado. Revisa tu selección y guarda.')
-    })
-  }
   function commit(){
     if(!wallet||!dirty||!enough)return
     run(async()=>{
@@ -125,12 +103,13 @@ export default function Vestidor({student,onBack,onSave,api=atelier}){
       if(!active.current)return
       applyServerState(r)
       receipt.current=null
-      close();setNote('Avatar guardado')
+      close();setNote(total?'Compra guardada · −'+total+' MC':'Avatar guardado')
       onSave?.(r)
     })
   }
   function submit(){
-    if(!wallet){setSheet('link');setError('');return}
+    if(!wallet||!dirty||busy||!enough)return
+    setError('')
     if(total)setSheet('buy')
     else commit()
   }
@@ -160,12 +139,17 @@ export default function Vestidor({student,onBack,onSave,api=atelier}){
       </div>
     </div>
     <footer className="at-foot">
-      {error&&!sheet?<p className="at-error" role="alert">{error}</p>:note?<p role="status">{note}</p>:!enough?<p>Te faltan {total-balance} MC.</p>:null}
-      <button type="button" className="at-main" disabled={busy||(!dirty&&!!wallet)||!enough} onClick={submit}>
-        {busy?'Un momento…':!wallet?<><KeyRound size={18}/>Vincular vestidor</>:total?'Revisar compra · '+total+' MC':'Guardar avatar'}
+      {wallet&&<div className={enough?"at-summary":"at-summary at-short"} aria-live="polite" aria-atomic="true">
+        <span>Disponible<b>{balance} MC</b></span>
+        <span>Total a pagar<b>{total} MC</b></span>
+        <span>{enough?'Te quedan':'Te faltan'}<b>{Math.abs(balance-total)} MC</b></span>
+      </div>}
+      {error&&!sheet?<p className="at-error" role="alert">{error}</p>:note?<p role="status">{note}</p>:null}
+      <button type="button" className="at-main" disabled={busy||!wallet||!dirty||!enough} onClick={submit}>
+        {busy?'Un momento…':!wallet?'Vestidor no disponible':!enough?'Saldo insuficiente':total?'Revisar compra':'Guardar avatar'}
       </button>
     </footer>
-    {sheet&&<Sheet mode={sheet} close={close} activate={activate} complete={commit} items={toBuy}
+    {sheet&&<Sheet close={close} balance={balance} complete={commit} items={toBuy}
       total={total} remaining={balance-total} busy={busy} error={error}/>}
   </main>
 }
