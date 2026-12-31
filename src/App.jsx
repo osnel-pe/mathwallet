@@ -804,6 +804,7 @@ export default function App() {
   if (screen === 'mathy-game' && role === 'student' && student) {
   return (
     <MathyHub
+      config={walletConfig}
       key={student.id}
       student={student}
       onBack={() => {

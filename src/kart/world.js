@@ -1,0 +1,91 @@
+// MathyKart · catálogo y simulación compartidos por el cliente y el servidor.
+export const cars=[
+ ['Vértice','#05c9d5','#e7ffff',0],['Fuego','#fc3e32','#ffdc72',1],['Astra','#8e6aff','#ffffff',3],
+ ['Nébula','#ff54a6','#ffdfeb',2],['Fénix','#ff9b0f','#fef6b2',4],['Rayo','#acf528','#d4ffff',1],
+ ['Índigo','#3954fb','#24f5f5',0],['Mónaco','#fcffff','#d4a741',2],['Onix','#34344b','#ffc72c',3],
+ ['Valkiria','#e9815c','#ffeed0',4],['Huracán','#27d7a0','#ffe771',1],['Polar','#9fd6ff','#eefafa',3],
+ ['Cobalto','#355297','#ff495e',2],['Titanio','#9ca6b8','#51fff3',4],['Imperial','#c78822','#ffecaf',0]
+].map(([name,body,trim,style],id)=>({id,name,body,trim,style}))
+const places=[
+ 'México|Bahía de fuego|costa','Japón|Jardines de Kioto|sakura','Italia|Costa de Amalfi|costa','Egipto|Sol de Giza|desierto','Noruega|Fiordo de cristal|nieve',
+ 'Brasil|Selva de esmeralda|selva','Francia|Luz de París|ciudad','Canadá|Lago de hielo|nieve','España|Pasaje de azahar|costa','Australia|Ruta del coral|costa',
+ 'China|Puertas del dragón|sakura','Estados Unidos|Neón del cañón|neon','India|Palacio del alba|desierto','Argentina|Patagonia azul|nieve','Colombia|Montaña de café|selva',
+ 'Alemania|Autopista de luz|ciudad','Perú|Camino de los Andes|sierra','Reino Unido|Puente de Londres|ciudad','Costa Rica|Bosque de nubes|selva','Grecia|Islas blancas|costa',
+ 'Islandia|Aurora boreal|aurora','Marruecos|Dunas del Atlas|desierto','Corea del Sur|Seúl nocturno|neon','Chile|Valle de la luna|desierto','Tailandia|Templo de oro|selva',
+ 'Países Bajos|Molinos del norte|sakura','Kenia|Sabana roja|sabana','Suiza|Cumbre alpina|nieve','Vietnam|Bahía de jade|selva','Portugal|Puerta del Atlántico|costa',
+ 'Nueva Zelanda|Valle de los lagos|sierra','Turquía|Globos de Capadocia|desierto','Filipinas|Paso del océano|costa','Finlandia|Bosque del norte|aurora','Sudáfrica|Cabo del sol|sabana',
+ 'Cuba|Malecón dorado|costa','Indonesia|Volcán de Java|selva','Suecia|Estocolmo polar|nieve','Jamaica|Playa de turquesa|costa','Austria|Viena imperial|ciudad',
+ 'Nigeria|Lagos eléctrico|neon','Bolivia|Espejo de Uyuni|sierra','Irlanda|Pradera de tréboles|sierra','Singapur|Puerto brillante|neon','Tanzania|Sabana de fuego|sabana',
+ 'Emiratos Árabes Unidos|Torres de arena|desierto','Ecuador|Ecuador de cristal|selva','Uruguay|Costa de plata|costa','Polonia|Castillo de invierno|nieve','Guatemala|Corazón del volcán|selva'
+]
+export const tracks=places.map((s,id)=>{
+ const [country,name,land]=s.split('|')
+ return {id,country,name,land,length: 3500+id%7*31,turn: 0.75+id%6*.075}
+})
+export const tick=0.05, maxTicks=2400
+export function random(seed){
+ let x=seed|0
+ return ()=>{x=(Math.imul(x,1664525)+1013904223)|0;return (x>>>0)/4294967296}
+}
+export const clamp=(x,l,h)=>Math.min(h,Math.max(l,x))
+export const lanes=[-.74,-.37,0,.37,.74]
+export function makeTrack(id){
+ const t=tracks[id],r=random(571+id*731),items=[],bends=[]
+ for(let i=0;i<18;i++)bends.push((i%2?-1:1)*(.18+.78*r())*t.turn)
+ for(let d=76;d<t.length-40;d+=39+Math.floor(22*r())){
+  const lane=Math.floor(r()*5)
+  const kind=items.length%6===1?'gift':items.length%4===0?'pad':items.length%3===0?'block':'boost'
+  items.push({d,x:lanes[lane],kind})
+  if(kind==='block')items.push({d,x:lanes[(lane+2)%5],kind:'gift'})
+ }
+ return {...t,bends,items}
+}
+export function curve(track,d){
+ if(d<55||d>track.length-50)return 0
+ const w=(d-55)/(track.length-105)*track.bends.length
+ return track.bends[Math.floor(w)]*Math.sin(Math.PI*(w%1))**2
+}
+const botNames='Nora Gael Elena Bruno Isa Alex Camila Leo Julia Dani Zoe Teo Emma Diego Maya Ian Sara Hugo Luisa Ana'.split(' ')
+export function grid(humans,seed){
+ const r=random(seed)
+ const all=humans.map(a=>({...a,bot:false}))
+ while(all.length<20){
+  const n=all.length
+  all.push({id:'cpu'+n,bot:true,name:botNames[n],car:n%15,avatar:{modelo:n%2?'H':'M',look:{pelo:n%2?'fade':'bob',ropa:'bomber',piel:n%3?'blanco':'trigueno'}}})
+ }
+ return all.map((p,i)=>({...p,slot:i,d:-Math.floor(i/5)*6,x:lanes[(i+2)%5],v:0,energy:46,boost:0,hit:0,coins:0,lap:0,finished:0,turn:0,skill:33.6+r()*7.8,offset:r()*6,control:0}))
+}
+export function rank(players){
+ return [...players].sort((a,b)=>a.quit!==b.quit&&(a.quit||b.quit)?a.quit?1:-1:a.finished&&b.finished?a.finished-b.finished:a.finished?-1:b.finished?1:b.d-a.d||a.slot-b.slot)
+}
+export function step(track,players,frame){
+ for(const p of players){
+  if(p.finished||p.quit) continue
+  const bend=curve(track,p.d)
+  const aim=p.bot?clamp(lanes[(p.slot+2)%5]+.12*Math.sin(p.offset+p.d/49)+bend*.08,-.85,.85):0
+  const steering=p.bot?(aim-p.x)*8:((p.control&1)?-1:0)+((p.control&2)?1:0)
+  p.turn+=(steering-p.turn)*.25
+  p.x=clamp(p.x+tick*(1.25*p.turn-(p.bot?0:.48*bend)),-1.06,1.06)
+  p.energy=Math.min(100,p.energy+.31)
+  if(!p.bot&&p.control&4&&p.energy>=28&&p.boost<=0){p.energy-=28;p.boost=29}
+  if(p.bot&&frame%150===p.slot*5)p.boost=12
+  p.boost=Math.max(0,p.boost-1);p.hit=Math.max(0,p.hit-1)
+  const target=(p.bot?p.skill:36.9)+(p.boost?10:0)-(p.hit?17:0)-(Math.abs(p.x)>.91?12:0)-(p.control&8?18:0)
+  p.v+=clamp(target-p.v,-2.5,1.7)
+  const old=p.d
+  p.d+=p.v*tick
+  while(p.lap<track.items.length&&track.items[p.lap].d<=p.d){
+   const it=track.items[p.lap++]
+   if(Math.abs(it.x-p.x)>.19)continue
+   if(it.kind==='block'){p.hit=30;p.boost=0}
+   if(it.kind==='pad'){p.boost=34;p.energy=Math.min(100,p.energy+10)}
+   if(it.kind==='boost')p.energy=Math.min(100,p.energy+38)
+   if(it.kind==='gift')p.coins=Math.min(3,p.coins+1)
+  }
+  if(p.d>=track.length)p.finished=(frame+(track.length-old)/(p.d-old))*tick
+ }
+}
+export function clock(s){
+ const min=Math.floor(s/60),sec=(s-min*60).toFixed(2).padStart(5,'0')
+ return min+':'+sec
+}

@@ -8,9 +8,10 @@ import { MathyHeader, WorldArt } from './Mathy2UI'
 import '../mathy.css'
 import '../mathy2.css'
 
+const MathyKart = lazy(() => import("../kart/MathyKart"))
 const Mathy3Game = lazy(() => import('./Mathy3Game'))
 
-export default function MathyHub({ student, onBack, onStudentUpdated }) {
+export default function MathyHub({ student, onBack, onStudentUpdated, config }) {
   const [locks, setLocks] = useState([])
   const allClosed = (n) =>
     locks.filter((r) => r.aventura === n && r.bloqueado).length === (n === 1 ? 100 : 50)
@@ -40,6 +41,7 @@ export default function MathyHub({ student, onBack, onStudentUpdated }) {
     }
   }, [student.id, view, reload])
 
+  if (view === 'kart') return (<Suspense fallback={<p>Cargando MathyKart…</p>}><MathyKart student={student} config={config} onBack={()=>setView('menu')}/></Suspense>)
   if (view === 'three')
     return (
       <Suspense
@@ -99,6 +101,7 @@ export default function MathyHub({ student, onBack, onStudentUpdated }) {
         </section>
         <MathyLocks onChange={setLocks} />
         <div className="mathy2-adventures">
+          <section className="mathy2-adventure" style={{background:"linear-gradient(90deg, #091128ed, #09112860),url(/kart/cover.webp) center / cover",color:"white"}}><div className="mathy2-adventure-head"><span>AVENTURA 04</span></div><h2>MathyKart</h2><p>50 circuitos · 15 coches · 20 pilotos por carrera</p><button type="button" onClick={()=>setView("kart")}>Entrar a MathyKart ↗</button></section>
           {allClosed(1) ? (
             <section className="mw-closed-adventure">
               <span aria-hidden="true">🔒</span>

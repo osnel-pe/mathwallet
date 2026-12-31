@@ -1,0 +1,144 @@
+import {grid,makeTrack,step,rank,tick,maxTicks,tracks,cars} from './world.js'
+import {correct,prompt,question} from './questions.js'
+export const faces=['🏁','🔥','⚡','👏','🚀','😎','🤝','💪']
+export const fee=50,clockNow=()=>Date.now()
+const short=p=>({id:p.id,name:p.name,group:p.group,avatar:p.avatar,car:p.car})
+const clean=s=>String(s??'').trim().replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/g,'').slice(0,80)
+const demand=(ok,msg)=>{if(!ok)throw Error(msg)}
+// Se usa el mismo motor en el modo de práctica y en el servidor de salas.
+export function league(wallet,now=clockNow){
+ const people=new Map(),rooms=new Map(),races=new Set()
+ const send=(p,type,data)=>p.send({type,...data})
+ const status=p=>send(p,'status',{used:p.used,me:short(p),grade:p.grade,live:wallet.live,period:p.period})
+ const list=()=>{
+  for(const p of people.values()){
+   if(p.race||p.pending)continue
+   const online=Array.from(people.values()).filter(x=>x.grade===p.grade&&x.period===p.period&&!x.race&&!x.pending)
+   const available=Array.from(rooms.values()).filter(r=>!r.solo&&r.owner.grade===p.grade&&r.owner.period===p.period&&(r.scope==='grade'||r.owner.group===p.group)&&!r.starting)
+   send(p,'lobby',{online:online.map(short),rooms:available.map(r=>({id:r.id,track:r.track,host:r.owner.name,count:r.members.length,scope:r.scope})),room:p.room?{id:p.room.id,track:p.room.track,owner:p.room.owner.id,scope:p.room.scope,players:p.room.members.map(short),ready:p.room.members.filter(s=>s.ready).map(s=>s.id),starting:p.room.starting}:null})
+  }
+ }
+ const leave=p=>{
+  const r=p.room
+  if(!r)return
+  p.ready=false;p.q=null;p.room=null
+  r.members=r.members.filter(s=>s!==p)
+  if(!r.members.length)rooms.delete(r.id)
+  else if(r.owner===p)r.owner=r.members[0]
+ }
+ function add(user,sendFn){
+  const id=String(user.id)
+  demand(!people.has(id),'Este piloto ya tiene MathyKart abierto.')
+  const p={...user,id,car:0,send:sendFn,lastChat:0,ready:false}
+  people.set(id,p);status(p);list()
+  return p
+ }
+ function remove(p){
+  if(!p||people.get(p.id)!==p)return
+  if(p.race){let player=p.race.players.find(s=>s.id===p.id);if(player&&!player.finished)player.quit=true}
+  leave(p);people.delete(p.id);list()
+ }
+ async function start(r){
+  demand(!r.starting&&r.members.every(s=>s.ready),'Todos deben acertar su pregunta antes de arrancar.')
+  r.starting=true
+  const members=r.members.slice()
+  try{
+   const raceId=wallet.uuid()
+   await wallet.reserve(raceId,members,r.track)
+   const race={id:raceId,track:makeTrack(r.track),players:grid(members.map(short),wallet.seed()),start:now()+5500,frame:0,humans:members,chat:[]}
+   rooms.delete(r.id)
+   for(const p of members){
+    p.used++;p.room=null;p.q=null;p.ready=false
+    if(people.get(p.id)!==p){race.players.find(s=>s.id===p.id).quit=true;continue}
+    p.race=race;status(p)
+    send(p,'start',{track:r.track,players:race.players,delay:5500})
+   }
+   races.add(race)
+  }finally{r.starting=false;list()}
+ }
+ async function finish(p,choice){
+  const result=p.pending
+  demand(result,'Ya se cerró el resultado.')
+  const win=result.q&&correct(result.q,choice)
+  const amount=result.coins+(win?4:0)
+  const confirmed=await wallet.reward(result.id,p,result.place,amount)
+  if(p.pending!==result)return
+  p.pending=null
+  send(p,'result',{...result,q:null,win:!!win,amount:confirmed,correct:result.q?.choices[result.q.answer]})
+  list()
+ }
+ async function act(p,a){
+  if(!p||people.get(p.id)!==p)return
+  const type=a?.type
+  if(type==='input'){
+   const s=p.race?.players.find(x=>x.id===p.id)
+   if(s&&Number.isInteger(a.value))s.control=a.value&15
+   return
+  }
+  if(type==='chat'){
+   if(!p.race||now()-p.lastChat<1400)return
+   const text=clean(a.text)
+   if(!text||(!faces.includes(text)&&(!/^[\p{L}\p{N} .,!¡¿?'-]+$/u.test(text)||/(https?|www|@|\d{5}|\.com|\.mx)/i.test(text))))throw Error('Usa texto breve sin enlaces ni datos personales.')
+   p.lastChat=now()
+   for(const x of p.race.humans)send(x,'chat',{name:p.name,text})
+   return
+  }
+  demand(!p.busy,'Espera un momento.')
+  p.busy=true
+  try{
+   if(type==='final'){await finish(p,a);return}
+   demand(!p.race&&!p.pending&&!p.room?.starting,'Ya hay una carrera en curso.')
+   if(type==='leave'){leave(p);list();return}
+   demand(p.used<fee,'Ya corriste las 50 carreras del periodo.')
+   if(type==='create'||type==='join'){
+    demand(!p.room&&cars[a.car]&&Number.isInteger(a.car),'Elige primero un coche.')
+    p.car=a.car
+    let r
+    if(type==='create'){
+     demand(tracks[a.track]&&Number.isInteger(a.track),'Elige una pista.')
+     r={id:wallet.uuid(),owner:p,track:a.track,scope:a.scope==='grade'?'grade':'group',members:[],solo:!!a.solo}
+     rooms.set(r.id,r)
+    }else{
+     r=rooms.get(a.id)
+     demand(r&&!r.solo&&!r.starting&&r.members.length<20&&r.owner.grade===p.grade&&r.owner.period===p.period&&(r.scope==='grade'||r.owner.group===p.group),'Esa sala no está disponible.')
+    }
+    r.members.push(p);p.room=r;p.ready=false
+    p.q=question(p.grade,wallet.seed(),p.used)
+    send(p,'gate',{q:prompt(p.q),track:r.track});list()
+   }else if(type==='answer'){
+    demand(p.room&&p.q,'Vuelve a elegir una sala.')
+    if(!correct(p.q,a)){send(p,'retry',{tip:p.q.tip});return}
+    p.q=null;p.ready=true
+    send(p,'ready',{});list()
+    if(p.room.solo)await start(p.room)
+   }else if(type==='start'){
+    demand(p.room?.owner===p,'Solo quien creó la sala puede iniciar.')
+    await start(p.room)
+   }
+  }finally{p.busy=false}
+ }
+ function pulse(){
+  for(const r of races){
+   const target=Math.min(maxTicks,Math.floor((now()-r.start)/(tick*1000)))
+   if(target<0||target<=r.frame)continue
+   while(r.frame<target)step(r.track,r.players,r.frame++)
+   const final=rank(r.players)
+   for(const p of r.humans){
+    if(p.race!==r)continue
+    const s=r.players.find(x=>x.id===p.id)
+    if(!s.finished&&r.frame<maxTicks){
+     send(p,'frame',{frame:r.frame,players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false])})
+     continue
+    }
+    const place=final.indexOf(s)+1
+    const q=place<=5&&s.finished?question(p.grade,wallet.seed(),p.used-1,true):null
+    const result={id:r.id,place,coins:s.coins,seconds:s.finished,track:r.track.id,q}
+    p.race=null;p.pending=result
+    send(p,'finish',{...result,q:q?prompt(q):null})
+    if(!q)act(p,{type:'final'}).catch(e=>send(p,'error',{message:e.message}))
+   }
+   if(r.humans.every(p=>!p.race||p.race!==r)){races.delete(r);list()}
+  }
+ }
+ return {add,remove,act,pulse,people}
+}
