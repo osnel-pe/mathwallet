@@ -38,7 +38,7 @@ export default function Calendario({api}) {
   }
   return <section className="mw-bono">
     <div className="bn-card">
-      <h2><CalendarDays/> Juego de las cinco imágenes</h2>
+      <h2><CalendarDays/> Lucky game</h2>
       <p>{fecha(cfg.hoy)} · Hora de Sonora</p>
       <div className="bn-total"><b>{dirty?'Vista previa':'Hoy'}</b><b>{juegoAbierto(cfg,cfg.hoy)?'Activo':'Cerrado'}</b></div>
       <label>Disponibilidad<select value={cfg.modo} disabled={busy} onChange={e=>cambiar({modo:e.target.value})}>

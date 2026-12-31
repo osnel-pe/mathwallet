@@ -1380,7 +1380,7 @@ function StudentProfile({
         <button type="button" className="main-dashboard-action goals-action" onClick={onJuego}>
           <span className="dashboard-action-icon"><Coins size={25}/></span>
           <span className="dashboard-action-copy">
-            <strong>Las cinco imágenes</strong>
+            <strong>Lucky game</strong>
             <small>Consultar disponibilidad · Un giro por día activo</small>
           </span>
         </button>

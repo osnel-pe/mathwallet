@@ -74,7 +74,7 @@ export default function Juego({api,student,onBack,demo=false}) {
   const result=estado?.resultado
   return <section className="mw-bono">
     <div className="bn-card bn-game">
-      <h2><Sparkles/> Las cinco imágenes</h2>
+      <h2><Sparkles/> Lucky game</h2>
       {!estado ? <p role="status">{busy?'Consultando disponibilidad…':'No se pudo confirmar la disponibilidad.'}</p> :
        !estado.abierto ? <div className="bn-closed-info" role="status">
         <div className="bn-status bn-closed"><CalendarDays size={22}/> Juego cerrado</div>
