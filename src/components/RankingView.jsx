@@ -8,6 +8,8 @@ import {
   Trophy
 } from 'lucide-react'
 import StarJourney from './StarJourney'
+import Avatar from '../atelier/Avatar'
+import { useAvatars } from '../atelier/api'
 import { obtenerGrado } from '../services/mathwallet'
 
 function nombreCompleto(student) {
@@ -100,13 +102,15 @@ export default function RankingView({
     activeGrade
   ])
 
+  const avatars = useAvatars([...completeRanking.slice(0, 10).map(row => row.id), student?.id])
   const topTen = completeRanking.slice(0, 10)
+    .map(row => ({...row, avatar: avatars[row.id] || row.avatar}))
   const rankOf = item => completeRanking.findIndex(other => String(other.id) === String(item.id)) + 1
   const podium = topTen.slice(0, 3)
   const remaining = topTen.slice(3)
 
   const studentPosition = isStudent
-    ? (completeRanking.some(item => item.id === student?.id) ? rankOf(student) : 0)
+    ? (completeRanking.some(item => String(item.id) === String(student?.id)) ? rankOf(student) : 0)
     : 0
 
   return (
@@ -283,10 +287,7 @@ export default function RankingView({
                         {rankOf(item)}
                       </span>
 
-                      <span className="ranking-avatar">
-                        {item.nombre?.[0]}
-                        {item.apellido_paterno?.[0]}
-                      </span>
+                      <Avatar className="ranking-avatar at-ranked" student={item}/>
 
                       <div>
                         <strong>
@@ -311,8 +312,9 @@ export default function RankingView({
 
             {isStudent && studentPosition > 0 && (
               <section className="my-ranking-position">
-                <span className="my-position-number">
-                  {studentPosition}
+                <span className="at-own-rank">
+                  <Avatar className="at-ranked" student={{...student, avatar: avatars[student.id] || student.avatar}}/>
+                  <b>{studentPosition}</b>
                 </span>
 
                 <div>
@@ -364,10 +366,7 @@ function PodiumStudent({
           : <Medal size={23} />}
       </div>
 
-      <span className="podium-avatar">
-        {student.nombre?.[0]}
-        {student.apellido_paterno?.[0]}
-      </span>
+      <Avatar className="podium-avatar at-ranked" student={student}/>
 
       <strong>{nombreCompleto(student)}</strong>
       <small>{student.grupo}</small>

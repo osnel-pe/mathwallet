@@ -22,6 +22,10 @@ import {
 import * as XLSX from 'xlsx'
 
 import Grupal from './bonos/Grupal'
+import Vestidor from './atelier/Vestidor'
+import Avatar from './atelier/Avatar'
+import Acceso from './atelier/Acceso'
+import {atelier, useAvatars} from './atelier/api'
 import Calendario from './bonos/Calendario'
 import Juego from './bonos/Juego'
 import {api as bonosApi} from './bonos/api'
@@ -373,6 +377,9 @@ export default function App() {
   }
 
   async function logout() {
+    if (role === 'student' && student) {
+      await atelier.close(student.id).catch(() => {})
+    }
     localStorage.removeItem(
       'mathwallet_student_id'
     )
@@ -559,7 +566,7 @@ export default function App() {
   )
   if (screen === 'juego-imagenes' && role === 'student' && student) {
     const volver = () => openStudent(student.id, 'student-profile')
-    return <Shell title="Lucky game" onBack={volver}>
+    return <Shell title="Las cinco imágenes" onBack={volver}>
       <Juego api={bonosApi} key={student.id} student={student}/>
     </Shell>
   }
@@ -822,11 +829,23 @@ export default function App() {
   )
 }
 
+  if (screen === 'vestidor' && role === 'student' && student) {
+    return <Vestidor student={student} key={student.id}
+      onSave={data => {
+        const avatar = { modelo: data.modelo, look: data.look }
+        setStudent(prev => ({ ...prev, avatar, saldo: data.saldo }))
+        setStudents(list => list.map(row => String(row.id) === String(student.id)
+          ? { ...row, avatar, saldo: data.saldo } : row))
+      }}
+      onBack={() => openStudent(student.id, 'student-profile')}/>
+  }
+
   if (screen === 'student-profile') {
     return (
       <>
         <StudentProfile
           onJuego={() => go('juego-imagenes')}
+          onAvatar={() => go('vestidor')}
           onPlay={() => go('mathy-game')}
           student={student}
           movements={movements}
@@ -1289,9 +1308,12 @@ function StudentProfile({
   onLogout,
   onPlay,
   onJuego,
+  onAvatar,
   notice
 }) {
+  const avatars = useAvatars([student?.id])
   if (!student) return null
+  const portrait = { ...student, avatar: avatars[student.id] || student.avatar }
 
   return (
     <Shell
@@ -1306,10 +1328,11 @@ function StudentProfile({
     >
 
       <section className="profile-hero">
-        <span className="profile-avatar">
-          {student.nombre?.[0]}
-          {student.apellido_paterno?.[0]}
-        </span>
+        {studentHeader && onAvatar ?
+          <button className="at-profile" type="button" aria-label="Editar mi avatar" onClick={onAvatar}>
+            <Avatar student={portrait}/>
+          </button> :
+          <Avatar student={portrait} className="at-profile"/>}
 
         <div>
           <h2>
@@ -1319,8 +1342,12 @@ function StudentProfile({
           <p>
             {student.grupo} · ID {student.id}
           </p>
+          {studentHeader && onAvatar && <button className="at-edit" type="button" onClick={onAvatar}>
+            Editar avatar <ChevronRight size={15}/>
+          </button>}
         </div>
       </section>
+      {teacher && <Acceso key={student.id} id={student.id}/>}
 
       {profileRefreshing && <p className="mw-ranking-note" role="status">Actualizando saldo…</p>}
       {profileError && <div role="alert" className="mw-error"><p>{profileError}</p><button type="button" className="secondary" onClick={onRefresh}>Reintentar actualización</button></div>}
@@ -1380,7 +1407,7 @@ function StudentProfile({
         <button type="button" className="main-dashboard-action goals-action" onClick={onJuego}>
           <span className="dashboard-action-icon"><Coins size={25}/></span>
           <span className="dashboard-action-copy">
-            <strong>Lucky game</strong>
+            <strong>Las cinco imágenes</strong>
             <small>Un giro al día</small>
           </span>
         </button>
