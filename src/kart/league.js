@@ -13,10 +13,37 @@ export function league(wallet,now=clockNow){
  const list=()=>{
   for(const p of people.values()){
    if(p.race||p.pending)continue
-   const online=Array.from(people.values()).filter(x=>x.grade===p.grade&&x.period===p.period&&!x.race&&!x.pending)
+   const online=Array.from(people.values()).filter(x=>x.grade===p.grade&&x.period===p.period&&!x.race&&!x.pending&&!x.offline)
    const available=Array.from(rooms.values()).filter(r=>!r.solo&&r.owner.grade===p.grade&&r.owner.period===p.period&&(r.scope==='grade'||r.owner.group===p.group)&&!r.starting)
-   send(p,'lobby',{online:online.map(short),rooms:available.map(r=>({id:r.id,track:r.track,host:r.owner.name,count:r.members.length,scope:r.scope})),room:p.room?{id:p.room.id,track:p.room.track,owner:p.room.owner.id,scope:p.room.scope,players:p.room.members.map(short),ready:p.room.members.filter(s=>s.ready).map(s=>s.id),starting:p.room.starting}:null})
+   send(p,'lobby',{online:online.map(short),rooms:available.map(r=>({id:r.id,track:r.track,host:r.owner.name,count:r.members.length,scope:r.scope})),room:p.room?{id:p.room.id,track:p.room.track,owner:p.room.owner.id,scope:p.room.scope,players:p.room.members.map(short),ready:p.room.members.filter(s=>s.ready&&!s.offline).map(s=>s.id),starting:p.room.starting}:null})
   }
+ }
+ const snapshot=r=>({frame:r.frame,players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false,x.eventId,x.effect,x.delta])})
+ function detach(p){
+  if(!p||people.get(p.id)!==p)return
+  p.offline=now()+25000
+  p.send=()=>{}
+  const driver=p.race?.players.find(x=>x.id===p.id)
+  if(driver){driver.control=0;driver.turboQueued=false}
+  list()
+ }
+ function attach(user,sendFn){
+  const p=people.get(String(user.id))
+  if(!p)return add(user,sendFn)
+  demand(p.offline&&p.offline>now()&&p.period===user.period&&p.group===user.group,'Este piloto ya tiene MathyKart abierto.')
+  p.offline=0;p.send=sendFn;status(p);list()
+  if(p.race){
+   const r=p.race
+   send(p,'start',{track:r.track,players:r.players,delay:Math.max(0,r.start-now()),resumed:true})
+   if(r.frame)send(p,'frame',snapshot(r))
+  }else if(p.pending){
+   const x=p.pending
+   send(p,'finish',{...x,q:x.q?prompt(x.q):null})
+  }else if(p.room){
+   if(p.q)send(p,'gate',{q:prompt(p.q),track:p.room.track})
+   else send(p,'ready',{})
+  }else if(p.receipt)send(p,'result',p.receipt)
+  return p
  }
  const leave=p=>{
   const r=p.room
@@ -39,7 +66,7 @@ export function league(wallet,now=clockNow){
   leave(p);people.delete(p.id);list()
  }
  async function start(r){
-  demand(!r.starting&&r.members.every(s=>s.ready),'Todos deben acertar su pregunta antes de arrancar.')
+  demand(!r.starting&&r.members.every(s=>s.ready&&!s.offline),'Todos deben acertar su pregunta antes de arrancar.')
   r.starting=true
   const members=r.members.slice()
   try{
@@ -59,20 +86,22 @@ export function league(wallet,now=clockNow){
  async function finish(p,choice){
   const result=p.pending
   demand(result,'Ya se cerró el resultado.')
-  const win=result.q&&correct(result.q,choice)
+  const win=result.win??!!(result.q&&correct(result.q,choice))
+  result.win=win
   const amount=result.coins+(win?4:0)
   const confirmed=await wallet.reward(result.id,p,result.place,amount)
   if(p.pending!==result)return
   p.pending=null
-  send(p,'result',{...result,q:null,win:!!win,amount:confirmed,correct:result.q?.choices[result.q.answer]})
+  p.receipt={...result,q:null,win:!!win,amount:confirmed,correct:result.q?.choices[result.q.answer]}
+  send(p,'result',p.receipt)
   list()
  }
  async function act(p,a){
-  if(!p||people.get(p.id)!==p)return
+  if(!p||people.get(p.id)!==p||p.offline)return
   const type=a?.type
   if(type==='input'){
    const s=p.race?.players.find(x=>x.id===p.id)
-   if(s&&Number.isInteger(a.value))s.control=a.value&15
+   if(s&&Number.isInteger(a.value)){if(a.value&4)s.turboQueued=true;s.control=a.value&15;s.controlAt=now()}
    return
   }
   if(type==='chat'){
@@ -92,7 +121,7 @@ export function league(wallet,now=clockNow){
    demand(p.used<fee,'Ya corriste las 50 carreras del periodo.')
    if(type==='create'||type==='join'){
     demand(!p.room&&cars[a.car]&&Number.isInteger(a.car),'Elige primero un coche.')
-    p.car=a.car
+    p.car=a.car;p.receipt=null
     let r
     if(type==='create'){
      demand(tracks[a.track]&&Number.isInteger(a.track),'Elige una pista.')
@@ -118,6 +147,13 @@ export function league(wallet,now=clockNow){
   }finally{p.busy=false}
  }
  function pulse(){
+  for(const p of people.values()){
+   if(p.offline&&p.offline<=now())remove(p)
+   else if(p.race){
+    const s=p.race.players.find(x=>x.id===p.id)
+    if(wallet.live&&s?.control&&now()-s.controlAt>1600)s.control=0
+   }
+  }
   for(const r of races){
    const target=Math.min(maxTicks,Math.floor((now()-r.start)/(tick*1000)))
    if(target<0||target<=r.frame)continue
@@ -127,7 +163,7 @@ export function league(wallet,now=clockNow){
     if(p.race!==r)continue
     const s=r.players.find(x=>x.id===p.id)
     if(!s.finished&&r.frame<maxTicks){
-     send(p,'frame',{frame:r.frame,players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false])})
+     send(p,'frame',snapshot(r))
      continue
     }
     const place=final.indexOf(s)+1
@@ -140,5 +176,5 @@ export function league(wallet,now=clockNow){
    if(r.humans.every(p=>!p.race||p.race!==r)){races.delete(r);list()}
   }
  }
- return {add,remove,act,pulse,people}
+ return {add,attach,detach,remove,act,pulse,people}
 }

@@ -1,27 +1,41 @@
-// Efectos de carrera generados en el dispositivo. No requiere archivos de sonido.
+// Motor y efectos a partir de una grabación original. Sin oscilador continuo.
+const source='/kart/drive.mp3'
+let cache
 export function motor(){
  const Audio=window.AudioContext||window.webkitAudioContext
  if(!Audio)return null
- const ctx=new Audio(),out=ctx.createGain(),eng=ctx.createOscillator(),filter=ctx.createBiquadFilter()
- eng.type='sawtooth';filter.frequency.value=510;out.gain.value=.034
- eng.connect(filter);filter.connect(out);out.connect(ctx.destination);eng.start();ctx.resume().catch(()=>{})
- let last=-1,coins=0,boost=0,hit=0
- function fx(a,b,length){
-  const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime
-  o.type='sine';o.frequency.value=a;o.frequency.exponentialRampToValueAtTime(b,t+length)
-  g.gain.value=.12;g.gain.exponentialRampToValueAtTime(.001,t+length)
-  o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+length)
+ const ctx=new Audio(),bus=ctx.createGain(),compressor=ctx.createDynamicsCompressor()
+ bus.gain.value=.67;bus.connect(compressor);compressor.connect(ctx.destination)
+ const eng=ctx.createBufferSource(),amp=ctx.createGain()
+ amp.gain.value=0;eng.connect(amp);amp.connect(bus)
+ let sample,dead=false,prev=0,last=-1
+ ctx.resume().catch(()=>{})
+ cache??=fetch(source).then(r=>r.arrayBuffer())
+ cache.then(b=>ctx.decodeAudioData(b.slice(0))).then(b=>{
+  if(dead)return
+  sample=b;eng.buffer=b;eng.loop=true;eng.loopStart=.87;eng.loopEnd=3.48;eng.start(0,.87)
+ }).catch(()=>{cache=undefined})
+ function play(at,len,vol,speed=1){
+  if(!sample||dead)return
+  const t=ctx.currentTime,g=ctx.createGain(),s=ctx.createBufferSource()
+  s.buffer=sample;s.playbackRate.value=speed;s.connect(g);g.connect(bus)
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.012)
+  g.gain.setValueAtTime(vol,t+len/speed*.55);g.gain.linearRampToValueAtTime(0,t+len/speed)
+  s.start(t,at,len)
  }
  function update(h){
+  if(!sample||dead)return
   const t=ctx.currentTime
-  eng.frequency.setTargetAtTime(56+h.v*.8+(h.boost?38:0),t,.08)
-  filter.frequency.setTargetAtTime(h.boost?1300:420,t,.08)
+  eng.playbackRate.setTargetAtTime(.66+h.v*.0031+(h.boost?.12:0),t,.22)
+  amp.gain.setTargetAtTime(h.v?.46:.17,t,.22)
   const count=Math.ceil(h.delay)
-  if(count!==last&&count>=0&&count<=3)fx(count===0?850:480,count===0?1150:455,.15)
-  if(h.coins>coins)fx(900,2200,.25)
-  if(h.boost&&!boost)fx(190,1250,.52)
-  if(h.hit&&!hit)fx(95,23,.4)
-  coins=h.coins;last=count;boost=h.boost;hit=h.hit
+  if(count!==last&&count>=0&&count<=3)play(6.12,.34,3,count===0?1.42:.87)
+  last=count
+  if(h.eventId&&h.eventId!==prev){
+   const args={gift:[6.12,.68,10],boost:[8.22,.75,12],pad:[4.1,1.68,.74],turbo:[4.18,1.49,.76],block:[7.12,.59,2.4]}[h.effect]
+   if(args)play(...args)
+   prev=h.eventId
+  }
  }
- return {update,stop:()=>ctx.close()}
+ return {update,stop:()=>{dead=true;ctx.close().catch(()=>{})}}
 }

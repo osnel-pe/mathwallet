@@ -45,15 +45,23 @@ wss.on('connection',ws=>{
  let player,checking=false,count=0,last=Date.now()
  const timeout=setTimeout(()=>{if(!player)ws.close(1008)},12000)
  ws.alive=true;ws.on('pong',()=>{ws.alive=true})
- const reply=m=>{if(ws.readyState===1&&ws.bufferedAmount<500000)ws.send(JSON.stringify(m))}
+ const reply=m=>{
+  if(ws.readyState!==1)return
+  if(m.type==='frame'&&ws.bufferedAmount>16000)return
+  ws.send(JSON.stringify(m))
+ }
  ws.on('error',()=>{})
- ws.on('close',()=>{clearTimeout(timeout);game.remove(player)})
+ ws.on('close',()=>{clearTimeout(timeout);if(ws.explicit)game.remove(player);else game.detach(player)})
  ws.on('message',async data=>{
   if(Date.now()-last>1000){count=0;last=Date.now()}
   if(++count>45){ws.close(1008);return}
   try{
    const a=JSON.parse(data.toString())
-   if(player){await game.act(player,a);return}
+   if(player){
+    if(a.type==='exit'){ws.explicit=true;game.remove(player);ws.close(1000);return}
+    if(a.type==='ping'){reply({type:'pong',at:a.at});return}
+    await game.act(player,a);return
+   }
    if(checking||a.type!=='login'||!Number.isSafeInteger(+a.id)||+a.id<1)throw Error('Acceso no válido.')
    checking=true
    let user
@@ -66,13 +74,13 @@ wss.on('connection',ws=>{
     user=await rpc('perfil',{p_uid:auth.id,p_alumno:+a.id,p_periodo:period})
    }
    if(ws.readyState!==1)return
-   player=game.add(user,reply);clearTimeout(timeout)
+   player=game.attach(user,reply);clearTimeout(timeout)
   }catch(err){
    reply({type:'error',message:err instanceof SyntaxError?'Formato incorrecto.':err.message})
    if(!player)ws.close(1008)
   }
  })
 })
-setInterval(()=>{for(const ws of wss.clients){if(!ws.alive)ws.terminate();else{ws.alive=false;ws.ping()}}},20000)
+setInterval(()=>{for(const ws of wss.clients){if(!ws.alive)ws.terminate();else{ws.alive=false;ws.ping()}}},7500)
 setInterval(game.pulse,50)
 server.listen(port,host,()=>console.log('MathyKart · '+(demo?'Prueba local '+origin+'/?id=1':'Servidor de salas')+' · '+port))

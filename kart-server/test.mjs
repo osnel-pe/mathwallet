@@ -4,7 +4,33 @@ import assert from 'node:assert/strict'
 import {league} from '../src/kart/league.js'
 import {question,correct} from '../src/kart/questions.js'
 import {grid,makeTrack,step,curve,rank,tracks} from '../src/kart/world.js'
+import {timeline} from '../src/kart/timeline.js'
 import {randomUUID} from 'node:crypto'
+for(const [kind,delta] of [['gift',1],['boost',38],['block',0],['pad',0]]){
+ const tr=makeTrack(0),a=grid([{id:'1',name:'Alex',car:0}],45)[0]
+ tr.items=[{d:1,x:0,kind}];a.v=30
+ step(tr,[a],0)
+ assert.equal(a.eventId,1);assert.equal(a.effect,kind);assert.equal(a.delta,delta)
+ if(kind==='gift')assert.equal(a.coins,1)
+ if(kind==='boost')assert.ok(a.energy>84)
+ if(kind==='block')assert.equal(a.hit,30)
+ if(kind==='pad')assert.equal(a.boost,34)
+}
+const players=grid([{id:'1',name:'Alex',car:0}],1)
+players.forEach(p=>p.d=0)
+const buffer=timeline(players,115)
+let last=0
+for(let time=0;time<5000;time+=10){
+ if(time%50===0&&time%350!==0){
+  const frame=time/50
+  buffer.packet({frame,players:players.map(()=>[frame*1.9,0,38,0,0,0,50,0,0,false,0,null,0])},time)
+ }
+ buffer.read(time)
+ assert.ok(players[0].d>=last)
+ assert.ok(players.every(p=>p.d===players[0].d))
+ last=players[0].d
+}
+console.log('OK · 4 objetos, misma interpolación para todos y sin retrocesos con cuadros omitidos')
 const times=[]
 for(const t of tracks){
  const tr=makeTrack(t.id),p=grid([{id:'a',car:0}],75)
@@ -39,7 +65,7 @@ await assert.rejects(sim.act(user,{type:'create',car:0,track:0,solo:true}))
 console.log('OK · acceso, puesto, premio único y límite 50')
 const port=17937
 const child=spawn(process.execPath,['server.mjs','--demo'],{cwd:import.meta.dirname,env:{...process.env,PORT:String(port)}})
-const timeout=setTimeout(()=>{child.kill();process.exit(2)},14000)
+const timeout=setTimeout(()=>{child.kill();process.exit(2)},27000)
 await new Promise(res=>child.stdout.once('data',res))
 const client=id=>{
  let queue=[],waits=[]
@@ -74,10 +100,32 @@ try{
  assert.deepEqual(p.players,q.players);assert.equal(p.players.length,20)
  a.send({type:'chat',text:'¡Vamos!'});assert.equal((await b.get('chat')).text,'¡Vamos!')
  b.send({type:'chat',text:'🏁'});assert.equal((await a.get('chat',m=>m.text==='🏁')).text,'🏁')
- a.send({type:'input',value:4})
- const [f,g]=await Promise.all([a.get('frame'),b.get('frame')])
+ a.send({type:'input',value:4});a.send({type:'input',value:0})
+ const [f,g]=await Promise.all([a.get('frame',m=>m.players[0][3]>0),b.get('frame',m=>m.players[0][3]>0)])
  assert.deepEqual(f.players,g.players)
- assert.equal(f.players[0][3],28)
+ assert.equal(f.players[0][11],'turbo');assert.ok(f.players[0][3]>0&&f.players[0][3]<=28)
  console.log('OK · dos clientes, preguntas independientes, misma parrilla, chat, emoji, turbo y estado compartido')
- a.ws.close();b.ws.close()
+ a.ws.terminate();await new Promise(r=>setTimeout(r,250))
+ const c=client(1),back=await c.get('start')
+ assert.ok(back.resumed);assert.equal((await c.get('status')).used,1)
+ assert.ok((await c.get('frame')).frame>f.frame)
+ c.ws.close();b.ws.close()
+ console.log('OK · reconexión a la misma carrera sin gastar un intento adicional')
+ const all=Array.from({length:20},(_,i)=>client(i+101))
+ await Promise.all(all.map(v=>v.get('status')))
+ all[0].send({type:'create',track:0,car:0,scope:'group'})
+ const room2=await all[1].get('lobby',m=>m.rooms.length===1)
+ all.slice(1).forEach((v,i)=>v.send({type:'join',id:room2.rooms[0].id,car:(i+1)%15}))
+ const gates2=await Promise.all(all.map(v=>v.get('gate')))
+ all.forEach((v,i)=>answer(v,gates2[i].q))
+ await Promise.all(all.map(v=>v.get('ready')))
+ all[0].send({type:'start'})
+ const cars=await Promise.all(all.map(v=>v.get('start')))
+ assert.equal(cars[0].players.length,20)
+ assert.ok(cars[0].players.every(v=>!v.bot))
+ cars.forEach(m=>assert.deepEqual(m.players,cars[0].players))
+ const shared=await Promise.all(all.map(v=>v.get('frame',m=>m.frame>=3)))
+ shared.forEach(m=>assert.deepEqual(m,shared[0]))
+ all.forEach(v=>v.ws.close())
+ console.log('OK · 20 clientes WebSocket, 20 pilotos reales y estado idéntico')
 }finally{child.kill();clearTimeout(timeout)}

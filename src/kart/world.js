@@ -32,10 +32,13 @@ export const lanes=[-.74,-.37,0,.37,.74]
 export function makeTrack(id){
  const t=tracks[id],r=random(571+id*731),items=[],bends=[]
  for(let i=0;i<18;i++)bends.push((i%2?-1:1)*(.18+.78*r())*t.turn)
+ let section=0
  for(let d=76;d<t.length-40;d+=39+Math.floor(22*r())){
-  const lane=Math.floor(r()*5)
-  const kind=items.length%6===1?'gift':items.length%4===0?'pad':items.length%3===0?'block':'boost'
+  const lane=section===0?2:Math.floor(r()*5)
+  const kind=['pad','gift','boost','block','gift','pad','block','boost'][section++%8]
   items.push({d,x:lanes[lane],kind})
+  if(kind==='boost'||kind==='gift')items.push({d,x:lanes[(lane+3)%5],kind})
+  if(kind==='pad')items.push({d,x:lanes[(lane+2)%5],kind})
   if(kind==='block')items.push({d,x:lanes[(lane+2)%5],kind:'gift'})
  }
  return {...t,bends,items}
@@ -49,14 +52,20 @@ const botNames='Nora Gael Elena Bruno Isa Alex Camila Leo Julia Dani Zoe Teo Emm
 export function grid(humans,seed){
  const r=random(seed)
  const all=humans.map(a=>({...a,bot:false}))
+ const byName=new Map()
+ for(const p of all)byName.set(p.name,(byName.get(p.name)||0)+1)
+ for(const p of all)if(byName.get(p.name)>1)p.name+=' '+p.group+' · '+p.id.slice(-3)
  while(all.length<20){
   const n=all.length
-  all.push({id:'cpu'+n,bot:true,name:botNames[n],car:n%15,avatar:{modelo:n%2?'H':'M',look:{pelo:n%2?'fade':'bob',ropa:'bomber',piel:n%3?'blanco':'trigueno'}}})
+  all.push({id:'cpu'+n,bot:true,name:byName.has(botNames[n])?botNames[n]+' · CPU':botNames[n],car:n%15,avatar:{modelo:n%2?'H':'M',look:{pelo:n%2?'fade':'bob',ropa:'bomber',piel:n%3?'blanco':'trigueno'}}})
  }
- return all.map((p,i)=>({...p,slot:i,d:-Math.floor(i/5)*6,x:lanes[(i+2)%5],v:0,energy:46,boost:0,hit:0,coins:0,lap:0,finished:0,turn:0,skill:33.6+r()*7.8,offset:r()*6,control:0}))
+ return all.map((p,i)=>({...p,slot:i,d:-Math.floor(i/5)*6,x:lanes[(i+2)%5],v:0,energy:46,boost:0,hit:0,coins:0,lap:0,finished:0,turn:0,skill:33.6+r()*7.8,offset:r()*6,control:0,eventId:0,effect:null,delta:0}))
 }
 export function rank(players){
  return [...players].sort((a,b)=>a.quit!==b.quit&&(a.quit||b.quit)?a.quit?1:-1:a.finished&&b.finished?a.finished-b.finished:a.finished?-1:b.finished?1:b.d-a.d||a.slot-b.slot)
+}
+function event(p,kind,delta=0){
+ p.eventId++;p.effect=kind;p.delta=delta
 }
 export function step(track,players,frame){
  for(const p of players){
@@ -67,7 +76,8 @@ export function step(track,players,frame){
   p.turn+=(steering-p.turn)*.25
   p.x=clamp(p.x+tick*(1.25*p.turn-(p.bot?0:.48*bend)),-1.06,1.06)
   p.energy=Math.min(100,p.energy+.31)
-  if(!p.bot&&p.control&4&&p.energy>=28&&p.boost<=0){p.energy-=28;p.boost=29}
+  if(!p.bot&&(p.turboQueued||p.control&4)&&p.energy>=28&&p.boost<=0){p.energy-=28;p.boost=29;event(p,'turbo')}
+  p.turboQueued=false
   if(p.bot&&frame%150===p.slot*5)p.boost=12
   p.boost=Math.max(0,p.boost-1);p.hit=Math.max(0,p.hit-1)
   const target=(p.bot?p.skill:36.9)+(p.boost?10:0)-(p.hit?17:0)-(Math.abs(p.x)>.91?12:0)-(p.control&8?18:0)
@@ -77,15 +87,15 @@ export function step(track,players,frame){
   while(p.lap<track.items.length&&track.items[p.lap].d<=p.d){
    const it=track.items[p.lap++]
    if(Math.abs(it.x-p.x)>.19)continue
-   if(it.kind==='block'){p.hit=30;p.boost=0}
-   if(it.kind==='pad'){p.boost=34;p.energy=Math.min(100,p.energy+10)}
-   if(it.kind==='boost')p.energy=Math.min(100,p.energy+38)
-   if(it.kind==='gift')p.coins=Math.min(3,p.coins+1)
+   if(it.kind==='block'){p.hit=30;p.boost=0;event(p,'block')}
+   if(it.kind==='pad'){p.boost=34;p.energy=Math.min(100,p.energy+10);event(p,'pad')}
+   if(it.kind==='boost'){const old=p.energy;p.energy=Math.min(100,p.energy+38);event(p,'boost',Math.round(p.energy-old))}
+   if(it.kind==='gift'){const old=p.coins;p.coins=Math.min(3,p.coins+1);event(p,'gift',p.coins-old)}
   }
   if(p.d>=track.length)p.finished=(frame+(track.length-old)/(p.d-old))*tick
  }
 }
 export function clock(s){
- const min=Math.floor(s/60),sec=(s-min*60).toFixed(2).padStart(5,'0')
+ const centis=Math.round(s*100),min=Math.floor(centis/6000),sec=(centis%6000/100).toFixed(2).padStart(5,'0')
  return min+':'+sec
 }

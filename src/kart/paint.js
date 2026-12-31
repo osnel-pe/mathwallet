@@ -1,3 +1,4 @@
+import {scenery,chassis,artworkReady} from './art.js'
 import {paint} from '../atelier/retrato'
 import {lookOf} from '../atelier/catalogo'
 import {cars,curve,random,clamp} from './world.js'
@@ -27,7 +28,9 @@ export function pilot(avatar){
  paint(s.getContext('2d'),model,lookOf(model,avatar?.look))
  return s
 }
-export function carSprite(id,avatar){
+export function carSprite(id,avatar,front=true){
+ const render=chassis(id,avatar,pilot,front)
+ if(render)return render
  const {style,body,trim}=cars[id],s=canvas(620,520),c=s.getContext('2d')
  c.scale(2,2);c.translate(155,0)
  const paint=grad(c,0,128,0,228,white,body,body,ink,body,ink)
@@ -103,7 +106,9 @@ const skies={
  aurora:['#070923','#0d2562','#95ffe6','#40518a','#6e9dbf','#e2faff'],
  sabana:['#6f4fc3','#ff8756','#ffd461','#8a3c53','#cb6e37','#f1c251']
 }
-export function landscape(track){
+function thumbnail(s){const t=canvas(620,520);t.getContext("2d").drawImage(s,500,0,1150,600,0,0,620,520);return t}
+export function landscape(track,preview=false){
+ if(artworkReady())return scenery(track,preview?canvas(620,520):canvas(2200,600),preview)
  const s=canvas(2200,600),c=s.getContext('2d'),r=random(track.id*27+25)
  const [top,mid,sky,hill,ground,lit]=skies[track.land],night=['neon','aurora'].includes(track.land)
  box(c,0,0,2200,600,grad(c,0,0,0,570,top,mid,sky))
@@ -142,7 +147,7 @@ export function landscape(track){
   box(c,0,510,2200,90,grad(c,0,510,0,600,'#437aca','#22dccd'))
   for(let i=0;i<480;i++)box(c,r()*2200,510+r()*87,r()*35,2,'#dbffff75')
  }
- return s
+ return preview?thumbnail(s):scenery(track,s)
 }
 function tree(track,order){
  const s=canvas(250,380),c=s.getContext('2d'),r=random(order*81+track.id)
@@ -209,9 +214,21 @@ function pickup(kind){
  }
  return s
 }
-export function renderer(canvas,track,players){
- const c=canvas.getContext('2d',{alpha:false}),sky=landscape(track)
- const sprites=players.map(p=>carSprite(p.car,p.avatar))
+export function renderer(screen,track,players){
+ const c=screen.getContext('2d',{alpha:false}),sky=landscape(track)
+ const sprites=players.map(p=>carSprite(p.car,p.avatar,false))
+ const labels=players.map(p=>{
+  const a=canvas(330,54),g=a.getContext('2d')
+  g.font='bold 23px Arial';g.textAlign='center'
+  const name=p.name.slice(0,23),len=Math.min(322,g.measureText(name).width+39)
+  g.fillStyle='#07142aeb';g.beginPath();g.moveTo(165-len/2+22,3);g.arc(165+len/2-22,25,22,-pi/2,pi/2);g.arc(165-len/2+22,25,22,pi/2,pi*1.5);g.closePath();g.fill()
+  g.fillStyle='#fff';g.fillText(name,165,33,len-21)
+  return {a,len}
+ })
+ const gravel=canvas(260,260),g=gravel.getContext('2d'),rng=random(284)
+ for(let i=0;i<24000;i++)box(g,rng()*260,rng()*260,1+rng()*1.7,1,rng()<.5?'#ffffff0d':'#030b2015')
+ let fx=null,lastEvent=0
+ const texture=c.createPattern(gravel,'repeat')
  const trees=[tree(track,0),tree(track,1),tree(track,2)]
  const pickups=Object.fromEntries(['block','boost','gift'].map(k=>[k,pickup(k)]))
  const dark=track.land==='neon'||track.land==='aurora'
@@ -219,61 +236,66 @@ export function renderer(canvas,track,players){
  const image=(s,x,y,w,h)=>c.drawImage(s,x-w/2,y-h,w,h)
  let w=0,h=0
  function size(){
-  const W=canvas.clientWidth,H=canvas.clientHeight
+  const W=screen.clientWidth,H=screen.clientHeight
   if(!W||!H)return
   if(w===W&&h===H)return
   w=W;h=H
-  const d=Math.min(window.devicePixelRatio||1,3840/w,2160/h,Math.sqrt(8300000/(w*h)))
-  canvas.width=w*d;canvas.height=h*d;c.setTransform(d,0,0,d,0,0)
+  const d=Math.min(window.devicePixelRatio||1,3840/w,2160/h,Math.sqrt((W<820?1850000:5500000)/(w*h)))
+  screen.width=w*d;screen.height=h*d;c.setTransform(d,0,0,d,0,0)
  }
- const observer=new ResizeObserver(size);observer.observe(canvas);size()
+ const observer=new ResizeObserver(size);observer.observe(screen);size()
  function road(me,others,time,intro){
   if(!w||!h)return
   const portrait=w<h
-  const shot=intro>3.8?2:intro>3?1:0
-  const horizon=h*(portrait?.365:.375)
-  const carWidth=Math.min(w*.45,h*.51)
-  const focus=me.d-(shot===2?21:shot===1?9:7.6)
-  const side=shot===2?.55:shot===1?-.92:me.x*.78
-  const base=h*(portrait?.78:.86)
-  const pitch=(base-horizon)*7.6
-  const rw=(portrait?w*.56:Math.min(w*.44,h*.83))*7.6
+  const shot=intro>4.25?2:intro>3.18?1:0
+  const horizon=h*(portrait?.364:.368)
+  const depth=shot===2?23:shot===1?9.3:13
+  const focus=me.d-depth
+  const side=shot===2?.42:shot===1?-.66:me.x*.74
+  const base=h*(portrait?.75:.81)
+  const pitch=(base-horizon)*13
+  const rw=(portrait?w*.54:Math.min(w*.42,h*.75))*13
   const pan=clamp(curve(track,me.d)*.32+Math.sin(me.d/479)*.18,-.45,.45)
   const mist=dark?'#816dff':'#d1f8ff'
-  c.drawImage(sky,590+pan*780,0,1020,600,0,0,w,horizon*1.22)
+  const crop=portrait?1140:1810
+  c.drawImage(sky,(2200-crop)*(.5+pan),0,crop,600,0,0,w,horizon*1.14)
+  const horizonTint=grad(c,0,horizon*.75,0,horizon+28,'#ffffff00',dark?'#7371ff46':'#e3feff4c')
+  box(c,0,horizon*.75,w,horizon*.25+30,horizonTint)
   box(c,0,horizon,w,h-horizon,ground)
   const pieces=[],objects=new Map()
   let bend=0,dir=0
-  const view=155,unit=2
+  const view=123,unit=2,offset=focus-Math.floor(focus/unit)*unit
   for(let i=2;i<=view;i++){
-   let z=i*unit,d=z+focus
-   dir+=curve(track,d)*.0065;bend+=dir
+   let z=i*unit-offset,d=z+focus
+   const weight=i===2?1-offset/unit:1
+   dir+=curve(track,d)*.0028*weight;bend+=dir*weight
    const half=rw/z,mid=w/2+half*(bend-side)
-   const y=horizon+pitch/z+Math.sin(d/56)*h*.018*clamp((z-8)/65,0,1)
+   const y=horizon+pitch/z
    pieces.push({z,d,y,mid,half})
  }
  const proj=d=>{
   const z=d-focus
   if(z<4||z>=view*unit-2)return null
-  const i=Math.floor(z/2)-2,a=pieces[i],b=pieces[i+1],t=z/2-2-i
+  const pos=(z+offset)/unit-2,i=Math.floor(pos),a=pieces[i],b=pieces[i+1],t=pos-i
   if(!a||!b)return null
   return {z,d,y:a.y+(b.y-a.y)*t,mid:a.mid+(b.mid-a.mid)*t,half:rw/z}
  }
  function add(d,cb){
   let p=proj(d)
   if(!p)return
-  const i=Math.floor(p.z/2)
+  const i=Math.floor((p.z+offset)/unit)
   if(!objects.has(i))objects.set(i,[])
   objects.get(i).push({p,cb})
  }
- for(let d=Math.ceil((focus+4)/14)*14;d<focus+view*2-3;d+=14){
-  const n=Math.floor(d/14)
+ for(let d=Math.ceil((focus+4)/26)*26;d<focus+view*2-3;d+=26){
+  const n=Math.floor(d/26)
   if(d<15)continue
   add(d,p=>{
    for(let k of [-1,1]){
     const x=p.mid+k*p.half*(1.52+Math.abs(Math.sin(n*.56))*.44)
-    const size=p.half*(.84+(n%4)*.1)
+    const size=p.half*(1.04+(n%4)*.18)
     image(trees[(n+4)%3],x,p.y,size*.72,size)
+    if(track.land==='costa'||track.land==='selva')for(let k=0;k<7;k++)circle(c,x+(k-3)*size*.04,p.y-size*.04,size*.052,k%2?'#ff3487':'#bc1970')
    }
   })
   if(n%3===0)add(d+4,p=>{
@@ -285,8 +307,9 @@ export function renderer(canvas,track,players){
    }
   })
  }
- for(const d of [20,track.length])add(d,p=>{
+ for(const d of [28,track.length])add(d,p=>{
   let s=p.half
+  c.save();c.globalAlpha=clamp((p.z-depth-1)/12,0,1)
   for(let k of [-1,1]){
    box(c,p.mid+k*s*1.07-s*.07,p.y-s*.8,s*.14,s*.8,ink)
    box(c,p.mid+k*s*1.07-s*.025,p.y-s*.8,s*.05,s*.8,cyan)
@@ -294,33 +317,50 @@ export function renderer(canvas,track,players){
   box(c,p.mid-s*1.14,p.y-s*.93,2.28*s,s*.3,ink)
   for(let j=0;j<16;j++)for(let l=0;l<2;l++)if((l+j)%2)box(c,p.mid-s*1.12+j*.14*s,p.y-s*.93+l*s*.07,s*.14,s*.07,white)
   c.fillStyle=white;c.font='italic 1000 '+Math.max(1,s*.133)+'px Arial';c.textAlign='center'
-  c.fillText(d===20?'MATHYKART':'META',p.mid,p.y-.65*s)
+  c.fillText(d===28?'MATHYKART':'META',p.mid,p.y-.65*s)
+  c.restore()
  })
  for(const it of track.items){
   if(it.d<me.d-1||it.d>focus+view*2)continue
   add(it.d,p=>{
-   const x=p.mid+p.half*it.x,s=p.half*.29
+   const x=p.mid+p.half*it.x,s=p.half*.37
    if(it.kind==='pad'){
+    const gl=grad(c,0,p.y-s*.44,0,p.y+s*.65,'#17ffff22','#4ffdfead','#0ae8ff42')
+    poly(c,gl,x-s*.51,p.y-s*.44,x+s*.51,p.y-s*.44,x+s*.8,p.y+s*.63,x-s*.8,p.y+s*.63)
     for(let k=0;k<3;k++){
-     const y=p.y+k*s*.16
-     poly(c,cyan,x-s*.68,y,x,y-s*.19,x+s*.68,y,x+s*.68,y+s*.1,x,y-s*.06,x-s*.68,y+s*.1)
+     const y=p.y+(k-1)*s*.24
+     poly(c,white,x-s*.68,y,x,y-s*.19,x+s*.68,y,x+s*.68,y+s*.1,x,y-s*.06,x-s*.68,y+s*.1)
     }
    }else{
     circle(c,x,p.y,s*.48,'#11183366',s*.1)
-    const t=it.kind==='block'?0:.35+.08*Math.sin(time*4+it.d)
-    image(pickups[it.kind],x,p.y-s*t,s*(it.kind==='gift'?(.56+.44*Math.abs(Math.sin(time*3+it.d))):1),s)
+    const t=it.kind==='block'?0:.2+.06*Math.sin(time*3+it.d)
+    image(pickups[it.kind],x,p.y-s*t,s*(it.kind==='gift'?(.76+.24*Math.abs(Math.sin(time*2+it.d))):1),s)
    }
   })
  }
+ const tags=[]
+ let local
  for(const p of others){
-  if(p.id===me.id||p.quit||p.finished)continue
+  if(p.quit||p.finished)continue
   add(p.d,q=>{
-   let x=q.mid+q.half*p.x,s=q.half*.47
-   circle(c,x,q.y,s*.45,'#11172a99',s*.098)
-   image(sprites[p.slot],x,q.y,s,s*.84)
-   if(!p.bot&&s>45){
-    c.fillStyle=white;c.textAlign='center';c.font='bold 12px Arial';c.fillText(p.name,x,q.y-s*.9)
+   const x=q.mid+q.half*p.x,s=q.half*.45,y=q.y
+   if(x<-s||x>w+s||y>h+s*.65)return
+   const own=p.id===me.id
+   if(own)local={x,y,s}
+   c.save();c.translate(x,y)
+   circle(c,0,-s*.036,s*.48,'#091630b2',s*.085)
+   if(p.boost){
+    c.globalCompositeOperation='lighter'
+    for(let k of [-1,1]){
+     let g=grad(c,0,-.13*s,0,s*.25,white,cyan,'#008cff00')
+     poly(c,g,k*.15*s-s*.054,-.13*s,k*.15*s+s*.054,-.13*s,k*.15*s,s*.23)
+    }
+    c.globalCompositeOperation='source-over'
    }
+   c.rotate(-p.turn*.036)
+   image(sprites[p.slot],0,0,s,s*.84)
+   c.restore()
+   if(s>14)tags.push({p,x,y:y-s*.86,s,own})
   })
  }
  for(let i=pieces.length-2;i>=0;i--){
@@ -328,48 +368,72 @@ export function renderer(canvas,track,players){
   function strip(s,t,col,high=0){
    poly(c,col,m+l*s,y-high*l,m+l*t,y-high*l,n+r*t,z-high*r,n+r*s,z-high*r)
   }
-  const stripe=Math.floor(a.d/4)%2===0
+  const stripe=Math.floor(a.d/6)%2===0
   strip(-20,20,ground)
-  if(stripe)strip(-20,20,light+'16')
+  if(stripe)strip(-20,20,light+'0e')
   strip(-1,1,stripe?'#48536b':'#434e65')
   strip(-.91,.91,dark?'#252045':'#384359')
+  strip(-.91,.91,texture)
+  strip(-.87,-.68,'#0a0e2321');strip(.68,.87,'#0a0e2321')
   for(let k of [-1,1]){
    strip(k*.9,k*.915,white);strip(k*.915,k*1.01,stripe?'#f04546':white)
    strip(k*1.01,k*1.09,ink)
    strip(k*1.045,k*1.13,'#17263d',.08);strip(k*1.055,k*1.13,'#a1c0de',.11)
    strip(k*1.04,k*1.12,stripe?cyan:'#fefeff',.124)
+   if(stripe)strip(k*1.04,k*1.12,'#11fffa66',.129)
+   strip(k*.825,k*.835,'#91ecfb88')
    if(Math.floor(a.d/6)%2===0)strip(k*.37,k*.38,'#f5f9ff62')
   }
-  if(Math.abs(a.d-track.length)<6||Math.abs(a.d-18)<5)for(let j=0;j<18;j++)if((j+i)%2===0)strip(-.9+j*.1,-.8+j*.1,white)
-  if(i<40&&i%3===0)strip(-.9,.9,'#0c193514')
+  if(Math.abs(a.d-track.length)<4||Math.abs(a.d-26)<4)for(let j=0;j<18;j++)if((j+Math.floor(a.d/2))%2===0)strip(-.9+j*.1,-.8+j*.1,white)
+  if(i<40&&Math.floor(a.d/2)%3===0)strip(-.9,.9,'#0c193508')
   if(objects.has(i+2)){
    for(const e of objects.get(i+2).sort((a,b)=>b.p.z-a.p.z))e.cb(e.p)
   }
-  if(i>23)box(c,0,z,w,y-z+1,mist+'28')
+  if(i>24)box(c,0,z,w,y-z+1,mist+'19')
  }
- const q=proj(me.d)
- const x=shot?q.mid+me.x*q.half:w/2+me.x*(portrait?w*.125:w*.09)
- const y=shot?q.y:base
- const s=shot===2?carWidth*.4:shot===1?carWidth*.85:carWidth
- c.save();c.translate(x,y);c.rotate(-me.turn*.06+Math.sin(time*24)*.004)
- circle(c,0,-s*.02,s*.45,'#11162695',s*.068)
- if(me.boost){
-  c.globalCompositeOperation='lighter'
-  for(let k of [-1,1]){
-   let g=grad(c,0,-.2*s,0,s*.28,white,cyan,'#008cff00')
-   poly(c,g,k*.16*s-s*.04,-.2*s,k*.16*s+s*.04,-.2*s,k*.16*s,s*(.21+.09*Math.sin(time*39)))
+ const rects=[]
+ for(const tag of tags.sort((a,b)=>Number(b.own)-Number(a.own)||Number(a.p.bot)-Number(b.p.bot)||b.s-a.s)){
+  const {p,x,y,s,own}=tag
+  const label=labels[p.slot],size=own?15:clamp(s*.18,9,13)
+  const width=Math.min(w*.45,label.len*size/23),height=2.25*size
+  let px=clamp(x,width/2+4,w-width/2-4),py=y-5
+  if(!own&&s<27&&p.bot)continue
+  if(py<h*.24||py>h*.91)continue
+  for(let j=0;j<3&&rects.some(a=>Math.abs(a.x-px)<(a.w+width)*.5+5&&Math.abs(a.y-py)<height);j++)py-=height
+  if(py<h*.235||y-py>height*2.5)continue
+  rects.push({x:px,y:py,w:width})
+  c.drawImage(label.a,165-label.len/2,0,label.len,54,px-width/2,py-height,width,height)
+  if(own){
+   poly(c,cyan,px-6,py-3,px+6,py-3,px,py+4)
+   box(c,px-width*.24,py-height+1,width*.48,2,cyan)
   }
-  c.globalCompositeOperation='source-over'
  }
- image(sprites[me.slot],0,0,s,s*.84);c.restore()
+ if(me.eventId&&lastEvent!==me.eventId){
+  lastEvent=me.eventId;fx={at:time,kind:me.effect,delta:me.delta}
+ }
+ if(local&&fx&&time-fx.at<.85){
+  const a=(time-fx.at)/.85,{x,y,s}=local
+  const col=fx.kind==='gift'?'#ffda43':fx.kind==='block'?'#ff5a39':cyan
+  c.save();c.globalAlpha=1-a
+  const halo=c.createRadialGradient(x,y-s*.35,0,x,y-s*.35,s*1.4)
+  halo.addColorStop(0,col+'66');halo.addColorStop(1,col+'00')
+  circle(c,x,y-s*.35,s*1.4,halo)
+  for(let k=0;k<24;k++){
+   const t=k*2.39,u=s*(.34+a*(.3+(k%5)*.17))
+   const dx=x+Math.cos(t)*u,dy=y-s*.3+Math.sin(t)*u*.6-a*64
+   c.save();c.translate(dx,dy);c.rotate(t+a*4)
+   poly(c,k%2?white:col,-2,0,0,-10,2,0,0,10);c.restore()
+  }
+  c.restore()
+ }
  if(me.boost||me.hit){
-  c.save();c.globalAlpha=.42
-  const r=random(Math.floor(time*20))
-  for(let i=0;i<40;i++){
-   const a=r()*2*pi,u=r()*.48+.3
-   c.strokeStyle=me.hit?'#ffcc39':white;c.lineWidth=1+r()*2
+  c.save();c.globalAlpha=.34
+  const r=random(115)
+  for(let i=0;i<24;i++){
+   const a=r()*2*pi,u=(r()*.45+time*1.45)%1.2+.24
+   c.strokeStyle=me.hit?'#ffcc39':white;c.lineWidth=.6+r()*1.6
    c.beginPath();c.moveTo(w/2+Math.cos(a)*u*w,h*.45+Math.sin(a)*u*h)
-   c.lineTo(w/2+Math.cos(a)*(u+.14)*w,h*.45+Math.sin(a)*(u+.14)*h);c.stroke()
+   c.lineTo(w/2+Math.cos(a)*(u+.1)*w,h*.45+Math.sin(a)*(u+.1)*h);c.stroke()
   }
   c.restore()
  }
