@@ -22,7 +22,7 @@ import {
 import * as XLSX from 'xlsx'
 
 import Grupal from './bonos/Grupal'
-import Calendario, {ClaveJuego} from './bonos/Calendario'
+import Calendario from './bonos/Calendario'
 import Juego from './bonos/Juego'
 import {api as bonosApi} from './bonos/api'
 import MathyControl from './components/MathyControl'
@@ -377,9 +377,6 @@ export default function App() {
       'mathwallet_student_id'
     )
 
-    try {
-      Object.keys(sessionStorage).filter(k => k.startsWith('mw:clave-juego:')).forEach(k => sessionStorage.removeItem(k))
-    } catch { /* Almacenamiento no disponible */ }
     await cerrarSesion()
 
     setUser(null)
@@ -1384,11 +1381,10 @@ function StudentProfile({
           <span className="dashboard-action-icon"><Coins size={25}/></span>
           <span className="dashboard-action-copy">
             <strong>Las cinco imágenes</strong>
-            <small>Un giro gratis por día activo · 4, 8 o 20 MC</small>
+            <small>Consultar disponibilidad · Un giro por día activo</small>
           </span>
         </button>
       )}
-      {teacher && <ClaveJuego key={student.id} api={bonosApi} student={student}/>}
       {teacher && (
         <CoinForm
           onMove={onMove}

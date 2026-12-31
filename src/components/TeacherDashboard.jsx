@@ -1,4 +1,5 @@
 import {
+  CalendarDays,
   Coins,
   LogOut,
   QrCode,
@@ -12,6 +13,8 @@ export default function TeacherDashboard({
   loading,
   period = 1,
   onGroups,
+  onGrupal,
+  onCalendario,
   onMathy,
   onScan,
   onRanking,
@@ -56,6 +59,30 @@ export default function TeacherDashboard({
       </header>
 
       <div className="page-content dashboard-content">
+        <section aria-label="Acciones del maestro" style={{
+          display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          gap: 9, marginBottom: 14
+        }}>
+          <button type="button" className="compact-metric group-metric"
+            onClick={onGrupal} disabled={!onGrupal}
+            style={{minHeight: 88, padding: '12px 6px', background: '#0b553e', textAlign: 'center'}}>
+            <Users size={24} aria-hidden="true"/>
+            <b style={{fontSize: '0.94rem', lineHeight: 1.3, color: '#fff'}}>Dar MC grupales</b>
+          </button>
+          <button type="button" className="compact-metric group-metric"
+            onClick={onCalendario} disabled={!onCalendario}
+            style={{minHeight: 88, padding: '12px 6px', background: '#0b553e', textAlign: 'center'}}>
+            <CalendarDays size={24} aria-hidden="true"/>
+            <b style={{fontSize: '0.94rem', lineHeight: 1.3, color: '#fff'}}>Calendario del juego</b>
+          </button>
+          {(!onGrupal || !onCalendario) && (
+            <p role="alert" style={{gridColumn: '1 / -1', color: '#fff', background: '#593326',
+              borderRadius: 12, padding: 12, margin: 0}}>
+              Falta conectar las acciones del maestro en src/App.jsx.
+            </p>
+          )}
+        </section>
+
         <section className="period-status-card">
           <span className="period-status-icon">
             <Target size={22} />

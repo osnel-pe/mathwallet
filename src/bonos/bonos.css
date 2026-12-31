@@ -19,7 +19,6 @@
 .mw-bono .bn-options,.mw-bono .bn-days{display:flex;gap:8px;flex-wrap:wrap}
 .mw-bono .bn-options button{flex:1 0 auto}
 .mw-bono .bn-days label{flex:1 1 155px}
-.mw-bono .bn-code{font:700 1.05rem monospace;color:#ffdf8f;letter-spacing:.04em;user-select:all}
 .mw-bono summary{cursor:pointer;font-weight:700}
 .mw-bono .bn-game{text-align:center}
 .mw-bono .bn-game h2{justify-content:center}
@@ -35,3 +34,9 @@
 .mw-bono .bn-win b{color:#ffdf87;font-size:1.4rem}
 .mw-bono .bn-win p{margin-top:8px}
 @media(prefers-reduced-motion:reduce){.mw-bono .bn-spinning .bn-strip{animation:none;transform:translateY(-1100%)}}
+
+.mw-bono .bn-status{display:flex;align-items:center;gap:8px;justify-content:center;font-size:1.12rem;font-weight:800;color:#d6ffe7}
+.mw-bono .bn-status.bn-closed{color:#ffe3a1}
+.mw-bono .bn-status svg{flex-shrink:0}
+.mw-bono .bn-game .bn-closed-info{padding:16px 0}
+.mw-bono .bn-game .bn-summary{font-size:.86rem;line-height:1.45}

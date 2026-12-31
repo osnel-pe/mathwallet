@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {CalendarDays,KeyRound,Trash2} from 'lucide-react'
+import {CalendarDays,Trash2} from 'lucide-react'
 import {fecha,fechaRango,ordenarRangos,juegoAbierto} from './modelo'
 import './bonos.css'
 
@@ -61,23 +61,6 @@ export default function Calendario({api}) {
       {error && <p className="bn-error" role="alert">{error}</p>}
       {msg && <p role="status">{msg}</p>}
     </div>
-    <p className="bn-note">Un giro por alumno por día activo. Cambiar las fechas no reinicia los giros ya usados. Emite la clave desde el perfil de cada alumno.</p>
+    <p className="bn-note">Un giro por alumno por día activo. Cambiar las fechas no reinicia los giros ya usados.</p>
   </section>
-}
-
-export function ClaveJuego({api,student}) {
-  const [key,setKey] = useState('')
-  const [busy,setBusy] = useState(false)
-  const [error,setError] = useState('')
-  async function emitir(){
-    if(!window.confirm('¿Generar una clave para '+student.nombre+'? La clave anterior dejará de servir.')) return
-    setBusy(true);setError('')
-    try {setKey(await api.emitir(student.id))}catch(e){setError(e.message)}finally{setBusy(false)}
-  }
-  return <div className="mw-bono bn-card">
-    <h2><KeyRound/> Clave del juego</h2>
-    {!key ? <button disabled={busy} onClick={emitir}>{busy?'Generando…':'Generar o renovar clave'}</button> :
-      <><p>Entrega esta clave en privado. Solo aparece aquí una vez.</p><b className="bn-code">{key}</b><button onClick={()=>setKey('')}>Ocultar clave</button></>}
-    {error && <p className="bn-error" role="alert">{error}</p>}
-  </div>
 }
