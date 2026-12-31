@@ -203,3 +203,13 @@
 .mk-shell .mk-roster .mk-row span{font-size:13px;color:#8bf1df}
 .mk-shell .mk-roster .mk-go{gap:8px;margin-top:10px}
 .mk-shell .mk-roster .mk-row b{overflow-wrap:anywhere}
+
+/* Conexión inicial: no requiere acciones del alumno. */
+.mk-panel.mk-opening{align-items:center;text-align:center;width:min(100%,440px);padding:clamp(20px,5vw,34px)}
+.mk-opening .mk-signal{display:grid;place-items:center;position:relative;width:58px;height:58px;border:1px solid #5effe655;border-radius:50%;background:#33ebd21c;color:var(--ice);flex-shrink:0}
+.mk-opening .mk-signal svg{width:29px;height:29px}
+.mk-opening small{color:#a7eddf;line-height:1.45;font-size:13px}
+@media(prefers-reduced-motion:no-preference){
+ .mk-opening .mk-signal:before{content:"";position:absolute;inset:0;border:1px solid var(--ice);border-radius:50%;animation:mk-signal-wave 1.8s ease-out infinite}
+ @keyframes mk-signal-wave{from{opacity:.85;transform:scale(.95)}to{opacity:0;transform:scale(1.45)}}
+}

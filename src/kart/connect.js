@@ -1,16 +1,57 @@
+// Solo se intenta conectar mientras el alumno tiene abierto MathyKart.
+// La primera conexión puede despertar una instancia gratuita de Render.
+const startupMs=135000
+const resumeMs=23500
+const attemptMs=23000
+
 export function online(url,user,token,receive){
- let active=true,socket,delay=450,retry,deadline=0,timeout,started=false,latency=0,control=0
+ let active=true,socket,delay=1000,retry,timeout,started=false,latency=0,control=0
+ let deadline=Date.now()+startupMs,refused=false
  const transmit=a=>{if(socket?.readyState===1)socket.send(JSON.stringify(a))}
  const heartbeat=setInterval(()=>{
-  if(!active||socket?.readyState!==1)return
+  if(!active||socket?.readyState!==1||!started||deadline)return
   transmit({type:'ping',at:performance.now()})
   if(control)transmit({type:'input',value:control})
  },550)
+ function stop(){
+  active=false
+  clearInterval(heartbeat);clearTimeout(retry);clearTimeout(timeout)
+ }
+ function lost(){
+  if(!active)return
+  stop()
+  const ws=socket;socket=null
+  ws?.close()
+  receive({type:'lost',initial:!started})
+ }
+ function disconnected(ws,code){
+  if(!active||socket!==ws)return
+  clearTimeout(timeout);control=0;socket=null
+  if(refused||code===1008||code===1002||code===1003)return lost()
+  if(!deadline)deadline=Date.now()+resumeMs
+  const remaining=deadline-Date.now()
+  if(remaining<=0)return lost()
+  receive({type:started?'reconnecting':'warming'})
+  if(!active)return
+  const wait=Math.min(remaining,Math.round(delay*(1+Math.random()*.25)))
+  retry=setTimeout(connect,wait)
+  delay=Math.min(8000,delay*2)
+ }
  function connect(){
   if(!active)return
-  const ws=new WebSocket(url);socket=ws
-  timeout=setTimeout(()=>ws.close(),23000)
-  ws.onopen=()=>transmit({type:'login',version:3,id:user.id,token})
+  const left=deadline-Date.now()
+  if(left<=0)return lost()
+  let ws
+  try{ws=new WebSocket(url)}catch{return lost()}
+  socket=ws;refused=false
+  timeout=setTimeout(()=>{
+   if(!active||ws!==socket)return
+   ws.close()
+   disconnected(ws,1006)
+  },Math.min(attemptMs,left))
+  ws.onopen=()=>{
+   if(active&&ws===socket)transmit({type:'login',version:3,id:user.id,token})
+  }
   ws.onmessage=e=>{
    if(!active||ws!==socket)return
    const m=JSON.parse(e.data)
@@ -18,26 +59,29 @@ export function online(url,user,token,receive){
     latency=performance.now()-m.at
     return
    }
+   if(m.type==='error'&&deadline){
+    refused=true
+    receive(m)
+    return lost()
+   }
    if(m.type==='status'){
-    if(m.version!==3){receive({type:'error',message:'El servidor de carreras necesita la versión 3.'});ws.close(1008);return}
+    if(m.version!==3){
+     receive({type:'error',message:'El servidor de carreras necesita la versión 3.'})
+     return lost()
+    }
     clearTimeout(timeout);started=true;deadline=0;delay=450
     receive({type:'connected'})
    }
    if(m.type==='start')m.delay=Math.max(0,m.delay-Math.min(300,latency/2))
    receive(m)
   }
-  ws.onclose=e=>{
-   if(!active||ws!==socket)return
-   clearTimeout(timeout);control=0
-   if(!deadline)deadline=Date.now()+23500
-   if(!started||Date.now()>deadline||e.code===1008){receive({type:'lost'});return}
-   receive({type:'reconnecting'})
-   retry=setTimeout(connect,delay);delay=Math.min(3000,delay*1.7)
-  }
+  ws.onclose=e=>disconnected(ws,e.code)
  }
  connect()
  return {send:a=>{if(a.type==='input')control=a.value;transmit(a)},close:()=>{
-  active=false;clearInterval(heartbeat);clearTimeout(retry);clearTimeout(timeout)
-  transmit({type:'exit'});socket?.close()
+  if(!active)return
+  stop()
+  if(started&&!deadline)transmit({type:'exit'})
+  const ws=socket;socket=null;ws?.close()
  }}
 }

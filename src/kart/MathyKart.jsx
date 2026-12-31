@@ -171,11 +171,12 @@ export default function MathyKart({student,onBack}){
   let cancelled=false
   const receive=m=>{
    if(cancelled)return
-   if(m.type==='connected')patch({recovering:false})
+   if(m.type==='connected')patch({recovering:false,warming:false})
+   if(m.type==='warming')patch({warming:true})
    if(m.type==='reconnecting')patch({recovering:true})
    if(m.type==='frame'){frame.current=m;return}
    if(m.type==='error'){error(m.message);return}
-   if(m.type==='lost'){error(e=>e||'Se cerró la conexión. Vuelve a entrar para revisar tu avance.');patch({view:'lost',recovering:false});return}
+   if(m.type==='lost'){error(e=>e||(m.initial?'El servidor tardó demasiado en responder. Revisa tu conexión y vuelve a intentarlo.':'Se cerró la conexión. Vuelve a entrar para revisar tu avance.'));patch({view:'lost',recovering:false,warming:false});return}
    if(m.type==='status')patch({me:m.me,used:m.used,grade:m.grade,view:'home'})
    if(m.type==='lobby')patch({online:m.online,rooms:m.rooms,room:m.room})
    if(m.type==='gate')patch({view:'gate',q:m.q,tip:'',track:m.track})
@@ -188,7 +189,7 @@ export default function MathyKart({student,onBack}){
   }
   async function connect(){
    if(!available){patch({view:'setup'});return}
-   error('');patch({view:'connecting',me:null,room:null,recovering:false})
+   error('');patch({view:'connecting',me:null,room:null,recovering:false,warming:false})
    try{
     const token=login.current||(await supabase?.auth.getSession())?.data?.session?.access_token
     if(cancelled)return
@@ -217,7 +218,7 @@ export default function MathyKart({student,onBack}){
   }catch{error('No pudimos iniciar la sesión de alumno. Revisa tu cuenta.')}finally{setSigning(false)}
  }
  const panel=view==='track'||view==='car'
- if(!loaded)return <main className="mk-shell mk-loading"><p>Preparando la pista…</p></main>
+ if(!loaded&&!['connecting','lost','login','setup'].includes(view))return <main className="mk-shell mk-loading"><p>Preparando la pista…</p></main>
  return <main className="mk-shell">
  {view==='road'?<Road race={state.race} player={me} packet={frame} send={send} messages={state.messages} quit={quit}/>:<>
  <div className="mk-bg"/>
@@ -247,7 +248,12 @@ export default function MathyKart({student,onBack}){
  </div>}
  {view!=='home'&&<div className="mk-center">
   {view==='setup'&&<div className="mk-panel"><h2>Servidor de carreras sin configurar</h2><p>MathyKart necesita una dirección de servidor válida para registrar los Mc. Avisa al administrador de MathWallet.</p><button onClick={close}>Volver</button></div>}
-  {view==='connecting'&&<div className="mk-panel"><h2>Verificando tu cuenta…</h2></div>}
+  {view==='connecting'&&<div className="mk-panel mk-opening" role="status">
+   <div className="mk-signal" aria-hidden="true"><Radio/></div>
+   <h2>{state.warming?'Preparando la pista…':'Conectando a MathyKart…'}</h2>
+   <p>{state.warming?'El servidor está tardando en responder. Seguimos intentando la conexión automáticamente.':'Si es la primera carrera después de una pausa, el servidor puede tardar alrededor de un minuto en arrancar.'}</p>
+   <small>Mantén esta pantalla abierta. No necesitas volver a tocar «Correr».</small>
+  </div>}
   {panel&&<Garage selection={view} set={{car,track,update:change}} close={back} me={{...me,avatar}}/>}
   {view==='login'&&<form className="mk-panel" onSubmit={identify}><h2>Cuenta de alumno</h2><p>Entra con la cuenta vinculada a tu perfil. Todas las carreras abonan Mc reales.</p><input type="email" name="email" autoComplete="username" placeholder="Correo escolar" required/><input type="password" name="password" autoComplete="current-password" placeholder="Contraseña" required/><button className="mk-go" disabled={signing}>{signing?'Verificando…':'Entrar a MathyKart'}</button></form>}
   {view==='lobby'&&<Lobby state={state} scope={scope} choose={x=>change('scope',x)} join={id=>send({type:'join',id,car})} create={()=>create(false)} close={back}/>}
@@ -270,7 +276,7 @@ export default function MathyKart({student,onBack}){
     <div className="mk-row">Bono por puesto <b>+{result.bonus} Mc</b></div>
     <button className="mk-go" onClick={back}>Volver al garaje <ArrowRight/></button>
   </div>}
-  {view==='lost'&&<div className="mk-panel"><h2>Conexión de MathyKart</h2><p>{err}</p><button onClick={()=>{login.current=null;patch({view:'login'});error('')}}>Usar otra cuenta</button><button className="mk-go" onClick={()=>refresh(n=>n+1)}>Volver a conectar</button></div>}
+  {view==='lost'&&<div className="mk-panel"><h2>Conexión de MathyKart</h2><p>{err}</p>{/cuenta|sesión|vínculo/i.test(err)&&<button onClick={()=>{login.current=null;patch({view:'login'});error('')}}>Usar otra cuenta</button>}<button className="mk-go" onClick={()=>refresh(n=>n+1)}>Volver a conectar</button></div>}
  </div>}
  </>}
  {state.recovering&&<div className="mk-reconnect" role="status"><Radio/> Reconectando a la sala…</div>}
