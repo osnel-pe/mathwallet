@@ -194,3 +194,12 @@
 @media(max-width:570px){.mk-shell .mk-driver{width:26px;height:26px;margin-right:0}.mk-shell .mk-pos{gap:2px}.mk-shell .mk-meter{min-width:0}.mk-shell .mk-meter span{font-size:11px}.mk-shell .mk-meter span:not(strong){overflow:hidden}.mk-shell .mk-meter strong{flex-shrink:0}}
 @media(max-width:355px){.mk-shell .mk-pos span{display:none}.mk-shell .mk-meter span{font-size:10px}}
 .mk-shell .mk-meter em{font-style:normal;overflow:hidden;text-overflow:ellipsis}
+.mk-shell .mk-result{gap:14px}
+.mk-shell .mk-result .mk-row,.mk-shell .mk-roster .mk-row{width:100%;gap:14px;padding:9px 3px;border-bottom:1px solid #e7f2ff22;font-size:15px}
+.mk-shell .mk-result .mk-row b{color:#88fff4;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mk-shell .mk-result .mk-go{gap:10px;margin-top:6px}
+.mk-shell .mk-result .mk-go svg{width:20px;height:20px;color:inherit}
+.mk-shell .mk-roster{gap:12px}
+.mk-shell .mk-roster .mk-row span{font-size:13px;color:#8bf1df}
+.mk-shell .mk-roster .mk-go{gap:8px;margin-top:10px}
+.mk-shell .mk-roster .mk-row b{overflow-wrap:anywhere}

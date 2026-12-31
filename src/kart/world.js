@@ -90,7 +90,7 @@ export function step(track,players,frame){
    if(it.kind==='block'){p.hit=30;p.boost=0;event(p,'block')}
    if(it.kind==='pad'){p.boost=34;p.energy=Math.min(100,p.energy+10);event(p,'pad')}
    if(it.kind==='boost'){const old=p.energy;p.energy=Math.min(100,p.energy+38);event(p,'boost',Math.round(p.energy-old))}
-   if(it.kind==='gift'){const old=p.coins;p.coins=Math.min(3,p.coins+1);event(p,'gift',p.coins-old)}
+   if(it.kind==='gift'){p.coins++;event(p,'gift',1)}
   }
   if(p.d>=track.length)p.finished=(frame+(track.length-old)/(p.d-old))*tick
  }

@@ -3,16 +3,16 @@ import {ArrowLeft,ArrowRight,ChevronLeft,ChevronRight,Check,Flag,Globe2,Users,Ca
 import {cars,tracks,clock,rank,makeTrack,clamp} from './world.js'
 import {renderer,carSprite,landscape,pilot} from './paint.js'
 import {faces} from './league.js'
-import {practice,online} from './connect.js'
-import {getAvatar,useAvatars} from '../atelier/api'
+import {online} from './connect.js'
 import {supabase} from '../lib/supabase'
 import {createClient} from '@supabase/supabase-js'
 import {motor} from './motor.js'
 import {timeline} from './timeline.js'
 import {ready} from './art.js'
 import './kart.css'
-const url=import.meta.env.VITE_MATHYKART_WS||''
-const period=Number(import.meta.env.VITE_MATHYKART_PERIOD||0)
+const rawUrl=(import.meta.env.VITE_MATHYKART_WS||'').trim()
+const url=rawUrl.replace(/^https:\/\//i,'wss://').replace(/\/+$/,'').replace(/^(wss:\/\/[^/]+)$/,'$1/kart')
+const available=/^wss:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]+)?\/kart$/i.test(url)&&!/^wss:\/\/tu-servidor(?:[./:]|$)/i.test(url)
 const pad=n=>String(n).padStart(2,'0')
 function Art({avatar,car,track}){
  const ref=useRef(null)
@@ -25,17 +25,17 @@ function Art({avatar,car,track}){
  },[car,track,avatar])
  return <canvas aria-hidden="true" ref={ref} width="620" height="520"/>
 }
-function Prompt({q,send,tip,final=false}){
+function Prompt({q,send,tip}){
  const [den,setDen]=useState(''),[choice,setChoice]=useState(-1)
  return <div className="mk-prompt">
-  <small>{final?'Reto de meta · 4 Mc':'Pregunta de acceso'}</small>
+  <small>Pregunta de acceso · 20 Mc al arrancar</small>
   <h2>{q.title}</h2>
   {q.line&&<div className="mk-line">{Array.from({length:q.line.parts*2+1},(_,i)=><span key={i} style={{left:100*i/(q.line.parts*2)+'%'}}>{i===q.line.mark&&<b>P</b>}{i%q.line.parts===0&&<em>{i/q.line.parts}</em>}</span>)}</div>}
   {q.shape&&<div className={'mk-figure mk-f'+q.shape.type}><div/><strong>{q.shape.sides[0]}</strong><b>{q.shape.sides[1]}</b>{q.shape.type===2&&<em>5x</em>}</div>}
   {q.needsCommon&&<label>Mínimo común denominador<input inputMode="numeric" type="text" maxLength={3} placeholder="MCM" value={den} onChange={e=>setDen(e.target.value.replace(/\D/g,''))}/></label>}
   <div className="mk-options">{q.choices.map((v,i)=><button type="button" key={v} aria-pressed={choice===i} onClick={()=>setChoice(i)}>{v}</button>)}</div>
   <p role="status">{tip||q.tip}</p>
-  <button className="mk-go" disabled={choice<0||(q.needsCommon&&!den)} onClick={()=>send({type:final?'final':'answer',den,choice})}>Confirmar respuesta <ArrowRight/></button>
+  <button className="mk-go" disabled={choice<0||(q.needsCommon&&!den)} onClick={()=>send({type:'answer',den,choice})}>Confirmar respuesta <ArrowRight/></button>
  </div>
 }
 function Garage({selection,set,me,close}){
@@ -68,7 +68,7 @@ function Chat({send,messages}){
   </form>
  </div>
 }
-function Road({race,player,packet,send,live,messages,quit}){
+function Road({race,player,packet,send,messages,quit}){
  const screen=useRef(null),ctrl=useRef(0),[hud,set]=useState({place:1,energy:46,coins:0,v:0,delay:5,progress:0,time:0})
  const [chat,toggle]=useState(false),[sound,volume]=useState(false)
  const [notice,show]=useState(null)
@@ -77,7 +77,7 @@ function Road({race,player,packet,send,live,messages,quit}){
  useEffect(()=>{engine.current?.update(hud)},[hud])
  useEffect(()=>{
   if(!hud.eventId)return
-  const name={gift:hud.delta?'+1 Mc':'3 Mc · límite alcanzado',boost:hud.delta?'+'+hud.delta+' de energía':'Energía completa',pad:'¡Impulso!',block:'¡Impacto! · Frena',turbo:'¡Turbo!'}[hud.effect]
+  const name={gift:'+1 Mc',boost:hud.delta?'+'+hud.delta+' de energía':'Energía completa',pad:'¡Impulso!',block:'¡Impacto! · Frena',turbo:'¡Turbo!'}[hud.effect]
   show({name,kind:hud.effect,id:hud.eventId})
   if(navigator.vibrate&&navigator.userActivation?.hasBeenActive)navigator.vibrate(hud.effect==='block'?[35,30,45]:18)
   const timer=setTimeout(()=>show(null),950)
@@ -104,7 +104,7 @@ function Road({race,player,packet,send,live,messages,quit}){
   const players=race.players.map(x=>({...x})),me=players.find(x=>x.id===player.id)
   const view=renderer(screen.current,makeTrack(race.track),players)
   let id,last=0,frame=-1
-  const buffer=timeline(players,live?115:65)
+  const buffer=timeline(players,115)
   function draw(t){
    const data=packet.current
    if(data&&data.frame!==frame){
@@ -127,14 +127,14 @@ function Road({race,player,packet,send,live,messages,quit}){
   <div className="mk-hud">
    <div className="mk-pos"><div className="mk-driver"><Art avatar={player.avatar}/></div><b>{hud.place}º</b><span>/ 20</span></div>
    <div className="mk-meter"><span><em>{track.country}</em><strong>{clock(hud.time)}</strong></span><div><i style={{width:hud.progress*100+'%'}}/></div></div>
-   <div className="mk-coin">◆ {hud.coins} Mc</div>
+   <div className="mk-coin">◆ {20+hud.coins} Mc</div>
    <button onClick={quit} aria-label="Abandonar"><X/></button>
   </div>
   {notice&&<div role="status" className={'mk-pickup mk-'+notice.kind} key={notice.id}>{notice.name}</div>}
   {hud.delay>0&&<div className="mk-count">{hud.delay>3.8?track.country:hud.delay>3?cars[player.car].name:Math.ceil(hud.delay)}</div>}
   {hud.delay<=0&&hud.time<.75&&<div className="mk-count">¡YA!</div>}
   <div className="mk-speed"><button onClick={audio} aria-label={sound?"Silenciar":"Activar sonido"}>{sound?<Volume2/>:<VolumeX/>}</button><span>{hud.v} km/h</span>{hud.hit>0?'¡Impacto!':hud.boost>0?'¡Turbo!':''}</div>
-  {live&&<div className="mk-talk"><button onClick={()=>toggle(!chat)} aria-label="Chat">{chat?<X/>:<MessageCircle/>}</button>{chat?<Chat send={send} messages={messages}/>:messages.slice(-1).map((m,i)=><span key={i}>{m.name}: {m.text}</span>)}</div>}
+  <div className="mk-talk"><button onClick={()=>toggle(!chat)} aria-label="Chat">{chat?<X/>:<MessageCircle/>}</button>{chat?<Chat send={send} messages={messages}/>:messages.slice(-1).map((m,i)=><span key={i}>{m.name}: {m.text}</span>)}</div>
   <div className="mk-controls">
    <button {...touch(1)} aria-label="Izquierda"><ChevronLeft/></button>
    <button {...touch(2)} aria-label="Derecha"><ChevronRight/></button>
@@ -149,26 +149,22 @@ function Lobby({state,scope,choose,join,create,close}){
  return <div className="mk-panel">
   <div className="mk-row"><h2>Jugar en grupo</h2><button aria-label="Cerrar" onClick={close}><X/></button></div>
   <div className="mk-tabs"><button aria-pressed={scope==='group'} onClick={()=>choose('group')}>Mi salón</button><button aria-pressed={scope==='grade'} onClick={()=>choose('grade')}>Mi grado</button></div>
+  <p>Mínimo 3 alumnos. Todos deben acertar para arrancar.</p>
   <h3>En línea · {peers.length}</h3>
   <div className="mk-people">{peers.map(p=><span key={p.id}><Art avatar={p.avatar}/>{p.name} · {p.group}</span>)}</div>
   {!peers.length&&<p>Cuando tus compañeros entren a MathyKart, aparecerán aquí.</p>}
   {rooms.length>0&&<h3>Salas para unirse</h3>}
-  {rooms.map(r=><button className="mk-choice" key={r.id} onClick={()=>join(r.id)}><span><small>{r.host} · {r.count}/20</small><strong>{tracks[r.track].country} · {tracks[r.track].name}</strong></span><ArrowRight/></button>)}
+  {rooms.map(r=><button className="mk-choice" key={r.id} onClick={()=>join(r.id)}><span><small>{r.host} · {r.count}/20 · {r.scope==='grade'?'Grado':'Salón'}</small><strong>{tracks[r.track].country} · {tracks[r.track].name}</strong></span><ArrowRight/></button>)}
   <button className="mk-go" onClick={create}>Crear sala · {tracks[state.track].country}<Users/></button>
  </div>
 }
-export default function MathyKart({student,onBack,config,preview=false}){
- const portraits=useAvatars([student.id])
+export default function MathyKart({student,onBack}){
  const [loaded,loadedArt]=useState(false)
  useEffect(()=>{let active=true;ready.then(()=>{if(active)loadedArt(true)});return ()=>{active=false}},[])
- const [grade,setGrade]=useState(Number(String(student.grupo).trim()[0])||1)
- const [state,update]=useState({me:null,online:[],rooms:[],room:null,used:0,track:0,car:0,view:'home',scope:'group',messages:[]})
- const socket=useRef(null),frame=useRef(null),[mode,setMode]=useState('local')
+ const [state,update]=useState({me:null,online:[],rooms:[],room:null,used:0,track:0,car:0,view:available?'connecting':'setup',scope:'group',messages:[]})
+ const socket=useRef(null),frame=useRef(null)
  const login=useRef(null),auth=useRef(null)
- const [err,error]=useState(''),[load,refresh]=useState(0)
- const active=Number(config?.periodo_actual||0)
- const localRoom=preview&&location.hostname==='127.0.0.1'&&location.protocol==='http:'
- const available=localRoom||/^wss:\/\/[^/]+\/kart$/.test(url)&&!!period&&active===period&&!preview
+ const [err,error]=useState(''),[load,refresh]=useState(0),[signing,setSigning]=useState(false)
  const patch=data=>update(s=>({...s,...data}))
  const send=React.useCallback(a=>{error('');socket.current?.send(a)},[])
  useEffect(()=>{
@@ -180,64 +176,62 @@ export default function MathyKart({student,onBack,config,preview=false}){
    if(m.type==='frame'){frame.current=m;return}
    if(m.type==='error'){error(m.message);return}
    if(m.type==='lost'){error(e=>e||'Se cerró la conexión. Vuelve a entrar para revisar tu avance.');patch({view:'lost',recovering:false});return}
-   if(m.type==='status')patch({me:m.me,used:m.used,live:m.live,grade:m.grade,view:m.live?'lobby':'home'})
+   if(m.type==='status')patch({me:m.me,used:m.used,grade:m.grade,view:'home'})
    if(m.type==='lobby')patch({online:m.online,rooms:m.rooms,room:m.room})
    if(m.type==='gate')patch({view:'gate',q:m.q,tip:'',track:m.track})
    if(m.type==='retry')patch({tip:'Revisa tu respuesta. '+m.tip})
    if(m.type==='ready')patch({view:'ready'})
-   if(m.type==='start'){frame.current=null;patch({view:'road',race:{...m,start:performance.now()+m.delay},messages:[]})}
+   if(m.type==='start'){frame.current=null;error('');patch({view:'road',race:{...m,start:performance.now()+m.delay},messages:[]})}
    if(m.type==='chat')update(s=>({...s,messages:[...s.messages.slice(-4),m]}))
-   if(m.type==='finish')patch({view:m.q?'challenge':'waiting',result:m,q:m.q,tip:''})
-   if(m.type==='result')patch({view:'result',result:m})
+   if(m.type==='finish')patch({view:'waiting',result:m})
+   if(m.type==='result'){error('');patch({view:'result',result:m})}
   }
   async function connect(){
-   error('');patch({view:'home',me:null,room:null,recovering:false})
-   const avatar=getAvatar(student.id,student.avatar)||{modelo:'H',look:{}}
-   if(mode==='local'){socket.current=practice(student,avatar,grade,active||'demo',receive);return}
+   if(!available){patch({view:'setup'});return}
+   error('');patch({view:'connecting',me:null,room:null,recovering:false})
    try{
-    if(localRoom){socket.current=online('ws://'+location.host+'/kart',student,'demo',receive);return}
     const token=login.current||(await supabase?.auth.getSession())?.data?.session?.access_token
+    if(cancelled)return
     if(!token){patch({view:'login'});return}
     if(!cancelled&&available)socket.current=online(url,student,token,receive)
    }catch(e){if(!cancelled){error(e.message);patch({view:'lost',recovering:false})}}
   }
   connect()
   return ()=>{cancelled=true;socket.current?.close();socket.current=null}
- },[student.id,mode,grade,load,active])
- const {view,car,track,me,used,room,live,scope,result}=state
- const avatar=live?me?.avatar:portraits[student.id]||me?.avatar
- const back=()=>{if(view==='challenge'||view==='waiting'){send({type:'final'});return}if(room)send({type:'leave'});patch({view:'home',tip:''});error('')}
+ },[student.id,load])
+ const {view,car,track,me,used,room,grade,scope,result}=state
+ const avatar=me?.avatar
+ const back=()=>{if(room)send({type:'leave'});patch({view:'home',tip:''});error('')}
  const create=solo=>send({type:'create',car,track,scope,solo})
- const quit=()=>{if(confirm('¿Abandonar la carrera? Cuenta como un intento.'))refresh(x=>x+1)}
- const close=()=>{if(view==='login'||view==='lost'){setMode('local');return}if(view==='home'&&live){setMode('local');return}if(view==='home')onBack?.();else if(view==='road')quit();else back()}
+ const quit=()=>{if(confirm('¿Abandonar? Se conserva la pregunta y las monedas recogidas, sin bono de puesto.'))onBack?.()}
+ const close=()=>{if(view==='road')quit();else if(['login','lost','setup','connecting','home','waiting'].includes(view))onBack?.();else back()}
  const change=(key,value)=>patch({[key]:value})
  async function identify(e){
-  e.preventDefault();error('')
+  e.preventDefault();if(signing)return;setSigning(true);error('')
   const f=new FormData(e.currentTarget)
   try{
    auth.current??=createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'mk-school-session'}})
    const {data,error:err}=await auth.current.auth.signInWithPassword({email:f.get('email'),password:f.get('password')})
    if(err||!data.session)throw Error()
    login.current=data.session.access_token;refresh(n=>n+1)
-  }catch{error('No pudimos iniciar la sesión de alumno. Revisa tu cuenta.')}
+  }catch{error('No pudimos iniciar la sesión de alumno. Revisa tu cuenta.')}finally{setSigning(false)}
  }
  const panel=view==='track'||view==='car'
  if(!loaded)return <main className="mk-shell mk-loading"><p>Preparando la pista…</p></main>
  return <main className="mk-shell">
- {view==='road'?<Road race={state.race} player={me} packet={frame} send={send} live={live} messages={state.messages} quit={quit}/>:<>
+ {view==='road'?<Road race={state.race} player={me} packet={frame} send={send} messages={state.messages} quit={quit}/>:<>
  <div className="mk-bg"/>
  <header>
   <button aria-label="Volver" onClick={close}><ArrowLeft/></button>
   <div className="mk-brand">Mathy<span>Kart</span></div>
-  <div className="mk-badge"><Flag/>{used} / 50</div>
+  <div className="mk-badge"><Flag/>{me?used+' / 50':'Oficial'}</div>
  </header>
  {view==='home'&&<div className="mk-home">
   <section className="mk-copy">
    <div className="mk-kicker"><i/> MATHY 4 · {grade}º DE SECUNDARIA</div>
    <h1>Mathy<span>Kart</span></h1>
-   <p>20 pilotos. Una meta.<br/>Queda entre los 5 primeros y desbloquea el reto final.</p>
-   <div className="mk-profile"><Art avatar={avatar}/><span><strong>{student.nombre}</strong><small>{preview&&!localRoom?grade+'A':student.grupo} · {live&&!localRoom?'En línea':'Práctica sin Mc reales'}</small></span>
-   {preview&&!localRoom&&<button onClick={()=>setGrade(g=>3-g)}>{grade===1?'Probar 2º':'Probar 1º'}</button>}</div>
+   <p>20 Mc por acertar al inicio.<br/>1 Mc por moneda y bono para los cinco primeros.</p>
+   <div className="mk-profile"><Art avatar={avatar}/><span><strong>{me?.name}</strong><small>{me?.group} · Carrera oficial</small></span></div>
   </section>
   <section className="mk-dock">
    <div className="mk-choicebox">
@@ -245,34 +239,38 @@ export default function MathyKart({student,onBack,config,preview=false}){
    <button className="mk-choice" onClick={()=>change('view','car')}><div className="mk-thumb"><Art car={car} avatar={avatar}/></div><span><small>Mi coche · {pad(car+1)}/15</small><strong>{cars[car].name}</strong></span><ChevronRight/></button>
    </div>
    <div className="mk-actions">
-    <button className="mk-go" disabled={!me||used>=50} onClick={()=>create(true)}><Play fill="currentColor"/>{used>=50?'Límite alcanzado':live?'Correr en solitario':'Correr ahora'}</button>
-    <button className="mk-party" disabled={!available||used>=50} onClick={()=>live?change('view','lobby'):setMode('live')}><Users/>{live?'Sala de grupo':'Jugar en grupo'}</button>
+    <button className="mk-go" disabled={!me||used>=50} onClick={()=>create(true)}><Play fill="currentColor"/>{used>=50?'Límite alcanzado':'Correr en solitario'}</button>
+    <button className="mk-party" disabled={!me||used>=50} onClick={()=>change('view','lobby')}><Users/>Jugar en grupo</button>
    </div>
-   {preview&&!localRoom?<small>Demo individual · 19 rivales automáticos</small>:!available?<small>{period&&active!==period?'Disponible en el periodo '+period:'Salas sin configurar. Solo práctica.'}</small>:!live?<small>Para competir por Mc, entra al modo en línea.</small>:null}
+   <small>Grupo: mínimo 3 alumnos. Todos deben acertar.</small>
   </section>
  </div>}
  {view!=='home'&&<div className="mk-center">
+  {view==='setup'&&<div className="mk-panel"><h2>Servidor de carreras sin configurar</h2><p>MathyKart necesita una dirección de servidor válida para registrar los Mc. Avisa al administrador de MathWallet.</p><button onClick={close}>Volver</button></div>}
+  {view==='connecting'&&<div className="mk-panel"><h2>Verificando tu cuenta…</h2></div>}
   {panel&&<Garage selection={view} set={{car,track,update:change}} close={back} me={{...me,avatar}}/>}
-  {view==='login'&&<form className="mk-panel" onSubmit={identify}><h2>Cuenta de alumno</h2><p>Entra con la cuenta vinculada a tu perfil. Solo se usa para las salas y los premios.</p><input type="email" name="email" autoComplete="username" placeholder="Correo escolar" required/><input type="password" name="password" autoComplete="current-password" placeholder="Contraseña" required/><button className="mk-go">Entrar a las salas</button></form>}
+  {view==='login'&&<form className="mk-panel" onSubmit={identify}><h2>Cuenta de alumno</h2><p>Entra con la cuenta vinculada a tu perfil. Todas las carreras abonan Mc reales.</p><input type="email" name="email" autoComplete="username" placeholder="Correo escolar" required/><input type="password" name="password" autoComplete="current-password" placeholder="Contraseña" required/><button className="mk-go" disabled={signing}>{signing?'Verificando…':'Entrar a MathyKart'}</button></form>}
   {view==='lobby'&&<Lobby state={state} scope={scope} choose={x=>change('scope',x)} join={id=>send({type:'join',id,car})} create={()=>create(false)} close={back}/>}
-  {view==='gate'&&<Prompt q={state.q} send={send} tip={state.tip}/>}
-  {view==='ready'&&<div className="mk-panel">
+  {view==='gate'&&<div className="mk-panel"><Prompt q={state.q} send={send} tip={state.tip}/><button onClick={back}>Salir de la sala</button></div>}
+  {view==='ready'&&<div className="mk-panel mk-roster">
     <h2>{tracks[track].name}</h2>
-    <p>{room?.players.length||1} de 20 · El resto serán rivales automáticos.</p>
+    <p>{room?.solo?'Preparando la salida…':(room?.ready.length||0)+' de '+(room?.players.length||1)+' listos · Mínimo 3 alumnos'}</p>
+    <p>+20 Mc al iniciar. {room?.solo?'':'Todos deben acertar antes de arrancar.'}</p>
     {room?.players.map(p=><div key={p.id} className="mk-row"><b>{p.name}</b><span>{room.ready.includes(p.id)?'Listo':'Resolviendo…'}</span></div>)}
-    {room?.owner===me?.id?<button className="mk-go" disabled={room.starting||room.ready.length!==room.players.length} onClick={()=>send({type:'start'})}>Empezar carrera <Flag/></button>:<p>Esperando a quien creó la sala…</p>}
-    <button onClick={back}>Salir de la sala</button>
+    {room?.owner===me?.id?<button className="mk-go" disabled={room.starting||(!room.solo&&room.players.length<3)||room.ready.length!==room.players.length} onClick={()=>send({type:'start'})}>{room?.solo?'Iniciar carrera':room?.players.length===2?'Falta 1 alumno':room?.players.length<3?'Faltan '+(3-room.players.length)+' alumnos':'Empezar carrera'} <Flag/></button>:<p>Esperando a quien creó la sala…</p>}
+    <button disabled={room?.starting} onClick={back}>Salir de la sala</button>
   </div>}
-  {view==='challenge'&&<div className="mk-panel"><div className="mk-row"><h2>{result.place}º de 20</h2><b>{clock(result.seconds)} · {result.coins} Mc</b></div><Prompt final q={state.q} send={send} tip={state.tip}/></div>}
-  {view==='waiting'&&<div className="mk-panel"><h2>Registrando tu carrera…</h2><button onClick={()=>send({type:'final'})}>Reintentar</button></div>}
+  {view==='waiting'&&<div className="mk-panel"><h2>Registrando tu carrera…</h2><p>El servidor confirmará tu premio automáticamente.</p><button onClick={()=>send({type:'retryPayment'})}>Reintentar</button></div>}
   {view==='result'&&<div className="mk-panel mk-result">
     <Trophy size={52}/><h2>{result.seconds?result.place+'º de 20':'Tiempo agotado'}</h2>
     <p>{tracks[result.track].country} · {result.seconds?clock(result.seconds):'2:00'}</p>
-    <strong>+{result.amount} Mc {live&&!localRoom?'':'de práctica'}</strong>
-    <p>{result.coins} en pista · {result.win?'4 por el reto final':result.correct?'Respuesta correcta: '+result.correct:'El reto final se abre al quedar entre los 5 primeros.'}</p>
+    <strong>+{result.amount} Mc</strong>
+    <div className="mk-row">Pregunta inicial <b>+20 Mc</b></div>
+    <div className="mk-row">Monedas de pista <b>+{result.coins} Mc</b></div>
+    <div className="mk-row">Bono por puesto <b>+{result.bonus} Mc</b></div>
     <button className="mk-go" onClick={back}>Volver al garaje <ArrowRight/></button>
   </div>}
-  {view==='lost'&&<div className="mk-panel"><h2>Conexión de MathyKart</h2><p>{err}</p><button onClick={()=>{login.current=null;patch({view:'login'});error('')}}>Usar otra cuenta</button><button className="mk-go" onClick={()=>{login.current=null;setMode('local')}}>Entrar a práctica</button></div>}
+  {view==='lost'&&<div className="mk-panel"><h2>Conexión de MathyKart</h2><p>{err}</p><button onClick={()=>{login.current=null;patch({view:'login'});error('')}}>Usar otra cuenta</button><button className="mk-go" onClick={()=>refresh(n=>n+1)}>Volver a conectar</button></div>}
  </div>}
  </>}
  {state.recovering&&<div className="mk-reconnect" role="status"><Radio/> Reconectando a la sala…</div>}

@@ -1,17 +1,3 @@
-import {league} from './league.js'
-const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random()
-export function practice(student,avatar,grade,period,receive){
- const key='mk:practice:1:'+period+':'+grade+':'+student.id
- let used=0
- try{used=Math.min(50,Math.max(0,parseInt(localStorage.getItem(key))||0))}catch{}
- const wallet={live:false,seed:()=>Math.floor(Math.random()*2147483647),uuid:uid,reserve:async()=>{
-  try{localStorage.setItem(key,String(p.used+1))}catch{}
- },reward:async(id,p,n,coins)=>coins}
- const engine=league(wallet)
- const p=engine.add({id:student.id,name:student.nombre||'Piloto',group:student.grupo,avatar,grade,period,used},receive)
- const id=setInterval(engine.pulse,50)
- return {send:a=>engine.act(p,a).catch(e=>receive({type:'error',message:e.message})),close:()=>{clearInterval(id);engine.remove(p)}}
-}
 export function online(url,user,token,receive){
  let active=true,socket,delay=450,retry,deadline=0,timeout,started=false,latency=0,control=0
  const transmit=a=>{if(socket?.readyState===1)socket.send(JSON.stringify(a))}
@@ -24,7 +10,7 @@ export function online(url,user,token,receive){
   if(!active)return
   const ws=new WebSocket(url);socket=ws
   timeout=setTimeout(()=>ws.close(),9500)
-  ws.onopen=()=>transmit({type:'login',id:user.id,token})
+  ws.onopen=()=>transmit({type:'login',version:3,id:user.id,token})
   ws.onmessage=e=>{
    if(!active||ws!==socket)return
    const m=JSON.parse(e.data)
@@ -33,6 +19,7 @@ export function online(url,user,token,receive){
     return
    }
    if(m.type==='status'){
+    if(m.version!==3){receive({type:'error',message:'El servidor de carreras necesita la versión 3.'});ws.close(1008);return}
     clearTimeout(timeout);started=true;deadline=0;delay=450
     receive({type:'connected'})
    }

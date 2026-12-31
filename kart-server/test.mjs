@@ -1,7 +1,10 @@
 import {spawn} from 'node:child_process'
+import {writeFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {WebSocket} from 'ws'
 import assert from 'node:assert/strict'
-import {league} from '../src/kart/league.js'
+import {league,positionPrize} from '../src/kart/league.js'
 import {question,correct} from '../src/kart/questions.js'
 import {grid,makeTrack,step,curve,rank,tracks} from '../src/kart/world.js'
 import {timeline} from '../src/kart/timeline.js'
@@ -44,34 +47,68 @@ for(let g=1;g<=2;g++)for(let i=0;i<10000;i++){
  const q=question(g,i*137,i)
  assert.equal(q.choices.length,4);assert(correct(q,{choice:q.answer,den:q.common}))
 }
-let now=1,received=[],paid=0
-const sim=league({seed:()=>88,uuid:randomUUID,reserve:async()=>{},reward:async(_,p,n,a)=>{paid+=a;return a}},()=>now)
+assert.deepEqual([1,2,3,4,5,6,20,null].map(positionPrize),[10,8,6,4,2,0,0,0])
+const unlimited=grid([{id:'x',car:0}],1)[0],testTrack=makeTrack(0)
+testTrack.items=Array.from({length:32},(_,i)=>({d:i+1,x:0,kind:'gift'}))
+for(let i=0;i<100;i++)step(testTrack,[unlimited],i)
+assert.equal(unlimited.coins,32)
+let now=1,received=[],paid=0,attempts=0
+const sim=league({seed:()=>88,uuid:randomUUID,reserve:async()=>{paid+=20},reward:async(_,p,n,a)=>{
+ if(++attempts===1)throw Error('interrupción')
+ paid+=a+positionPrize(n);return paid
+}},()=>now)
 let user=sim.add({id:1,grade:2,group:'2A',name:'Ana',period:3,used:49},m=>received.push(m))
 await sim.act(user,{type:'create',car:0,track:0,solo:true})
 await sim.act(user,{type:'answer',choice:(user.q.answer+1)%4})
-assert.equal(user.used,49)
+assert.equal(user.used,49);assert.equal(paid,0)
 await sim.act(user,{type:'answer',choice:user.q.answer})
-assert.equal(user.used,50);assert.equal(user.race.players.length,20)
+assert.equal(user.used,50);assert.equal(paid,20);assert.equal(user.race.players.length,20)
+user.race.track.items=Array.from({length:12},(_,i)=>({d:i+1,x:0,kind:'gift'}))
 for(let t=0;t<2400&&user.race;t++){
  const me=user.race.players[0],b=curve(user.race.track,me.d)*.5-me.x*2
  await sim.act(user,{type:'input',value:(b>.1?2:b<-.1?1:0)|4})
  now+=50;sim.pulse()
 }
-assert.ok(user.pending.q)
-await sim.act(user,{type:'final',choice:user.pending.q.answer,den:user.pending.q.common})
-assert.ok(paid>=4&&paid<=7)
-await assert.rejects(sim.act(user,{type:'final'}))
+await new Promise(setImmediate)
+assert.equal(user.pending.coins,12);assert.equal(user.pending.bonus,positionPrize(user.pending.place))
+now+=1100;sim.pulse();await new Promise(setImmediate)
+assert.equal(paid,32+user.receipt.bonus)
+assert.equal(received.filter(m=>m.type==='gate').length,1)
+await sim.act(user,{type:'retryPayment'})
+assert.equal(attempts,2);assert.equal(paid,32+user.receipt.bonus)
 await assert.rejects(sim.act(user,{type:'create',car:0,track:0,solo:true}))
-console.log('OK · acceso, puesto, premio único y límite 50')
-const port=17937
-const child=spawn(process.execPath,['server.mjs','--demo'],{cwd:import.meta.dirname,env:{...process.env,PORT:String(port)}})
-const timeout=setTimeout(()=>{child.kill();process.exit(2)},27000)
+console.log('OK · 20 Mc, 32 monedas sin tope, bonos 10/8/6/4/2, una pregunta, reintento y límite de 50')
+const port=17937,origin='https://app.example.invalid'
+const temp=mkdtempSync(join(tmpdir(),'mk-test-')),shim=join(temp,'mock.mjs')
+// Solo para el proceso hijo de pruebas; no se incorpora al servidor de producción.
+writeFileSync(shim,`
+const ledger=new Map()
+globalThis.fetch=async(url,opts)=>{
+ const json=Response.json
+ if(url.endsWith('/auth/v1/user'))return json({id:opts.headers.Authorization.slice(7)})
+ const data=JSON.parse(opts.body)
+ if(url.endsWith('v3_perfil')){
+  if(data.p_uid!=='test-token-0123456789-'+data.p_alumno)return json({}, {status:403})
+  const id=String(data.p_alumno)
+  return json({id,name:'Piloto '+id,group:'1A',grade:1,period:'2026:4',periodNumber:4,cycle:'2026',used:ledger.get(id)||0,avatar:{modelo:'H',look:{}}})
+ }
+ if(url.endsWith('v3_inicio')){
+  if(data.p_periodo!==4||(!data.p_solo&&data.p_alumnos.length<3))return json({}, {status:403})
+  data.p_alumnos.forEach(x=>ledger.set(String(x),1));return json(true)
+ }
+ if(url.endsWith('v3_cierre'))return json(20+data.p_monedas+(data.p_puesto>0&&data.p_puesto<=5?12-2*data.p_puesto:0))
+ throw Error('Solicitud no prevista')
+}
+`)
+const child=spawn(process.execPath,['--import',shim,'server.mjs'],{cwd:import.meta.dirname,env:{PORT:String(port),MATHYKART_ORIGIN:origin,SUPABASE_URL:'https://test.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'test-only'}})
+child.stderr.pipe(process.stderr)
+const timeout=setTimeout(()=>{child.kill();rmSync(temp,{recursive:true,force:true});process.exit(2)},32000)
 await new Promise(res=>child.stdout.once('data',res))
 const client=id=>{
  let queue=[],waits=[]
- const ws=new WebSocket('ws://127.0.0.1:'+port+'/kart',{origin:'http://127.0.0.1:'+port})
+ const ws=new WebSocket('ws://127.0.0.1:'+port+'/kart',{origin})
  const send=m=>ws.send(JSON.stringify(m))
- ws.on('open',()=>send({type:'login',id}))
+ ws.on('open',()=>send({type:'login',version:3,id,token:'test-token-0123456789-'+id}))
  ws.on('message',r=>{let m=JSON.parse(r),i=waits.findIndex(w=>w.f(m));if(i>-1)waits.splice(i,1)[0].resolve(m);else queue.push(m)})
  const get=(type,ok=()=>true)=>new Promise(resolve=>{
   const f=m=>m.type===type&&ok(m),i=queue.findIndex(f)
@@ -96,6 +133,14 @@ try{
  await a.get('ready')
  a.send({type:'start'});await a.get('error')
  answer(b,gates[1].q);await b.get('ready');a.send({type:'start'})
+ assert.match((await a.get('error')).message,/3 alumnos/)
+ const third=client(3);await third.get('status')
+ third.send({type:'join',car:3,id:room.rooms[0].id})
+ const gate=await third.get('gate')
+ a.send({type:'start'});assert.match((await a.get('error')).message,/Todos/)
+ answer(third,gate.q);await third.get('ready');a.send({type:'start'})
+ await third.get('start')
+ console.log('OK · mínimo 3 alumnos y todos con respuesta correcta')
  const [p,q]=await Promise.all([a.get('start'),b.get('start')])
  assert.deepEqual(p.players,q.players);assert.equal(p.players.length,20)
  a.send({type:'chat',text:'¡Vamos!'});assert.equal((await b.get('chat')).text,'¡Vamos!')
@@ -104,12 +149,12 @@ try{
  const [f,g]=await Promise.all([a.get('frame',m=>m.players[0][3]>0),b.get('frame',m=>m.players[0][3]>0)])
  assert.deepEqual(f.players,g.players)
  assert.equal(f.players[0][11],'turbo');assert.ok(f.players[0][3]>0&&f.players[0][3]<=28)
- console.log('OK · dos clientes, preguntas independientes, misma parrilla, chat, emoji, turbo y estado compartido')
+ console.log('OK · tres clientes, preguntas independientes, misma parrilla, chat, emoji, turbo y estado compartido')
  a.ws.terminate();await new Promise(r=>setTimeout(r,250))
  const c=client(1),back=await c.get('start')
  assert.ok(back.resumed);assert.equal((await c.get('status')).used,1)
  assert.ok((await c.get('frame')).frame>f.frame)
- c.ws.close();b.ws.close()
+ c.ws.close();b.ws.close();third.ws.close()
  console.log('OK · reconexión a la misma carrera sin gastar un intento adicional')
  const all=Array.from({length:20},(_,i)=>client(i+101))
  await Promise.all(all.map(v=>v.get('status')))
@@ -128,4 +173,4 @@ try{
  shared.forEach(m=>assert.deepEqual(m,shared[0]))
  all.forEach(v=>v.ws.close())
  console.log('OK · 20 clientes WebSocket, 20 pilotos reales y estado idéntico')
-}finally{child.kill();clearTimeout(timeout)}
+}finally{child.kill();clearTimeout(timeout);rmSync(temp,{recursive:true,force:true})}

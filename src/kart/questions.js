@@ -2,9 +2,9 @@
 import {random} from './world.js'
 const gcd=(a,b)=>b?gcd(b,a%b):Math.abs(a)
 const fraction=(n,d)=>{const f=gcd(n,d);return d===f?String(n/f):n/f+'/'+d/f}
-export function question(grade,seed,round,final=false){
+export function question(grade,seed,round){
  const r=random(seed),pick=n=>Math.floor(r()*n)
- const k=(round+(final?3:0))%7
+ const k=round%7
  const a=2+pick(6),b=2+pick(5),c=1+pick(5),d=2+pick(6)
  let title,opts,tip,line,shape,common
  if(grade===1){

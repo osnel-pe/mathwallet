@@ -5,17 +5,19 @@ export const fee=50,clockNow=()=>Date.now()
 const short=p=>({id:p.id,name:p.name,group:p.group,avatar:p.avatar,car:p.car})
 const clean=s=>String(s??'').trim().replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/g,'').slice(0,80)
 const demand=(ok,msg)=>{if(!ok)throw Error(msg)}
-// Se usa el mismo motor en el modo de práctica y en el servidor de salas.
+export const entryPrize=20
+export const positionPrize=place=>Number.isInteger(place)&&place>=1&&place<=5?12-place*2:0
+// Solo el servidor valida respuestas, posiciones y monedas.
 export function league(wallet,now=clockNow){
  const people=new Map(),rooms=new Map(),races=new Set()
  const send=(p,type,data)=>p.send({type,...data})
- const status=p=>send(p,'status',{used:p.used,me:short(p),grade:p.grade,live:wallet.live,period:p.period})
+ const status=p=>send(p,'status',{used:p.used,me:short(p),grade:p.grade,version:3,period:p.period})
  const list=()=>{
   for(const p of people.values()){
    if(p.race||p.pending)continue
    const online=Array.from(people.values()).filter(x=>x.grade===p.grade&&x.period===p.period&&!x.race&&!x.pending&&!x.offline)
-   const available=Array.from(rooms.values()).filter(r=>!r.solo&&r.owner.grade===p.grade&&r.owner.period===p.period&&(r.scope==='grade'||r.owner.group===p.group)&&!r.starting)
-   send(p,'lobby',{online:online.map(short),rooms:available.map(r=>({id:r.id,track:r.track,host:r.owner.name,count:r.members.length,scope:r.scope})),room:p.room?{id:p.room.id,track:p.room.track,owner:p.room.owner.id,scope:p.room.scope,players:p.room.members.map(short),ready:p.room.members.filter(s=>s.ready&&!s.offline).map(s=>s.id),starting:p.room.starting}:null})
+   const available=Array.from(rooms.values()).filter(r=>!r.solo&&r.owner.grade===p.grade&&r.owner.period===p.period&&(r.scope==='grade'||r.owner.group===p.group)&&!r.starting&&r.members.length<20)
+   send(p,'lobby',{online:online.map(short),rooms:available.map(r=>({id:r.id,track:r.track,host:r.owner.name,count:r.members.length,scope:r.scope})),room:p.room?{id:p.room.id,track:p.room.track,owner:p.room.owner.id,scope:p.room.scope,players:p.room.members.map(short),ready:p.room.members.filter(s=>s.ready&&!s.offline).map(s=>s.id),starting:p.room.starting,solo:p.room.solo}:null})
   }
  }
  const snapshot=r=>({frame:r.frame,players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false,x.eventId,x.effect,x.delta])})
@@ -30,15 +32,15 @@ export function league(wallet,now=clockNow){
  function attach(user,sendFn){
   const p=people.get(String(user.id))
   if(!p)return add(user,sendFn)
-  demand(p.offline&&p.offline>now()&&p.period===user.period&&p.group===user.group,'Este piloto ya tiene MathyKart abierto.')
+  if(p.offline&&!p.pending&&p.offline<=now()){remove(p);if(!people.has(p.id))return add(user,sendFn)}
+  demand(p.offline&&(p.offline>now()||p.pending)&&p.period===user.period&&p.group===user.group,'Este piloto ya tiene MathyKart abierto.')
   p.offline=0;p.send=sendFn;status(p);list()
   if(p.race){
    const r=p.race
    send(p,'start',{track:r.track,players:r.players,delay:Math.max(0,r.start-now()),resumed:true})
    if(r.frame)send(p,'frame',snapshot(r))
   }else if(p.pending){
-   const x=p.pending
-   send(p,'finish',{...x,q:x.q?prompt(x.q):null})
+   send(p,'finish',p.pending)
   }else if(p.room){
    if(p.q)send(p,'gate',{q:prompt(p.q),track:p.room.track})
    else send(p,'ready',{})
@@ -62,17 +64,25 @@ export function league(wallet,now=clockNow){
  }
  function remove(p){
   if(!p||people.get(p.id)!==p)return
-  if(p.race){let player=p.race.players.find(s=>s.id===p.id);if(player&&!player.finished)player.quit=true}
+  if(p.race){
+   const r=p.race,player=r.players.find(s=>s.id===p.id)
+   if(player&&!player.finished){player.quit=true;settle(p,r,player,null)}
+  }
+  if(p.pending){p.offline=now()+25000;p.send=()=>{};leave(p);list();return}
   leave(p);people.delete(p.id);list()
  }
  async function start(r){
+  demand(r.solo?r.members.length===1:r.members.length>=3,'Se necesitan al menos 3 alumnos para jugar en grupo.')
   demand(!r.starting&&r.members.every(s=>s.ready&&!s.offline),'Todos deben acertar su pregunta antes de arrancar.')
   r.starting=true
   const members=r.members.slice()
   try{
-   const raceId=wallet.uuid()
-   await wallet.reserve(raceId,members,r.track)
-   const race={id:raceId,track:makeTrack(r.track),players:grid(members.map(short),wallet.seed()),start:now()+5500,frame:0,humans:members,chat:[]}
+   const roster=members.map(p=>p.id).sort().join(',')
+   if(r.roster!==roster){r.folio=wallet.uuid();r.roster=roster}
+   const raceId=r.folio
+   const seed=wallet.seed()
+   await wallet.reserve(raceId,members,r.track,r.solo)
+   const race={id:raceId,track:makeTrack(r.track),players:grid(members.map(short),seed),start:now()+5500,frame:0,humans:members,chat:[]}
    rooms.delete(r.id)
    for(const p of members){
     p.used++;p.room=null;p.q=null;p.ready=false
@@ -83,18 +93,28 @@ export function league(wallet,now=clockNow){
    races.add(race)
   }finally{r.starting=false;list()}
  }
- async function finish(p,choice){
+ async function finish(p){
   const result=p.pending
-  demand(result,'Ya se cerró el resultado.')
-  const win=result.win??!!(result.q&&correct(result.q,choice))
-  result.win=win
-  const amount=result.coins+(win?4:0)
-  const confirmed=await wallet.reward(result.id,p,result.place,amount)
-  if(p.pending!==result)return
-  p.pending=null
-  p.receipt={...result,q:null,win:!!win,amount:confirmed,correct:result.q?.choices[result.q.answer]}
-  send(p,'result',p.receipt)
-  list()
+  if(!result||p.settling)return
+  p.settling=true
+  try{
+   const confirmed=await wallet.reward(result.id,p,result.place,result.coins)
+   if(confirmed!==result.amount)throw Error('El importe recibido no coincide.')
+   p.pending=null;p.receipt=result
+   send(p,'result',p.receipt)
+   list()
+  }catch{
+   p.retryAt=now()+Math.min(30000,1000*2**Math.min(5,p.retries++))
+   send(p,'error',{message:'Premio pendiente de confirmación. Se volverá a intentar.'})
+  }finally{p.settling=false}
+ }
+ function settle(p,r,s,place){
+  if(p.race!==r)return
+  const bonus=positionPrize(place)
+  const result={id:r.id,place,coins:s.coins,seconds:s.finished,track:r.track.id,bonus,amount:entryPrize+s.coins+bonus}
+  p.race=null;p.pending=result;p.retries=0;p.retryAt=0
+  send(p,'finish',result)
+  void finish(p)
  }
  async function act(p,a){
   if(!p||people.get(p.id)!==p||p.offline)return
@@ -115,7 +135,7 @@ export function league(wallet,now=clockNow){
   demand(!p.busy,'Espera un momento.')
   p.busy=true
   try{
-   if(type==='final'){await finish(p,a);return}
+   if(type==='retryPayment'){await finish(p);return}
    demand(!p.race&&!p.pending&&!p.room?.starting,'Ya hay una carrera en curso.')
    if(type==='leave'){leave(p);list();return}
    demand(p.used<fee,'Ya corriste las 50 carreras del periodo.')
@@ -148,10 +168,11 @@ export function league(wallet,now=clockNow){
  }
  function pulse(){
   for(const p of people.values()){
-   if(p.offline&&p.offline<=now())remove(p)
+   if(p.pending&&p.retryAt<=now()&&!p.settling)void finish(p)
+   if(p.offline&&p.offline<=now()&&!p.pending)remove(p)
    else if(p.race){
     const s=p.race.players.find(x=>x.id===p.id)
-    if(wallet.live&&s?.control&&now()-s.controlAt>1600)s.control=0
+    if(s?.control&&now()-s.controlAt>1600)s.control=0
    }
   }
   for(const r of races){
@@ -166,12 +187,7 @@ export function league(wallet,now=clockNow){
      send(p,'frame',snapshot(r))
      continue
     }
-    const place=final.indexOf(s)+1
-    const q=place<=5&&s.finished?question(p.grade,wallet.seed(),p.used-1,true):null
-    const result={id:r.id,place,coins:s.coins,seconds:s.finished,track:r.track.id,q}
-    p.race=null;p.pending=result
-    send(p,'finish',{...result,q:q?prompt(q):null})
-    if(!q)act(p,{type:'final'}).catch(e=>send(p,'error',{message:e.message}))
+    settle(p,r,s,s.finished?final.indexOf(s)+1:null)
    }
    if(r.humans.every(p=>!p.race||p.race!==r)){races.delete(r);list()}
   }
