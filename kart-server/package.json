@@ -1,1 +1,1 @@
-{"name":"mathykart-salas","private":true,"type":"module","engines":{"node":">=20.11"},"dependencies":{"ws":"8.22.0"},"scripts":{"start":"node server.mjs","test":"node test.mjs"}}
+{"name":"mathykart-salas","private":true,"type":"module","engines":{"node":">=20.11"},"dependencies":{"ws":"8.23.4"},"scripts":{"start":"node server.mjs","test":"node test.mjs"}}
