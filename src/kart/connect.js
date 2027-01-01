@@ -4,7 +4,7 @@ const startupMs=135000
 const resumeMs=23500
 const attemptMs=23000
 
-export function online(url,user,token,receive){
+export function online(url,user,receive){
  let active=true,socket,delay=1000,retry,timeout,started=false,latency=0,control=0
  let deadline=Date.now()+startupMs,refused=false
  const transmit=a=>{if(socket?.readyState===1)socket.send(JSON.stringify(a))}
@@ -50,7 +50,7 @@ export function online(url,user,token,receive){
    disconnected(ws,1006)
   },Math.min(attemptMs,left))
   ws.onopen=()=>{
-   if(active&&ws===socket)transmit({type:'login',version:3,id:user.id,token})
+   if(active&&ws===socket)transmit({type:'perfil',version:3,id:Number(user.id)})
   }
   ws.onmessage=e=>{
    if(!active||ws!==socket)return

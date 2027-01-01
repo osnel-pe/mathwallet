@@ -4,8 +4,6 @@ import {cars,tracks,clock,rank,makeTrack,clamp} from './world.js'
 import {renderer,carSprite,landscape,pilot} from './paint.js'
 import {faces} from './league.js'
 import {online} from './connect.js'
-import {supabase} from '../lib/supabase'
-import {createClient} from '@supabase/supabase-js'
 import {motor} from './motor.js'
 import {timeline} from './timeline.js'
 import {ready} from './art.js'
@@ -163,8 +161,7 @@ export default function MathyKart({student,onBack}){
  useEffect(()=>{let active=true;ready.then(()=>{if(active)loadedArt(true)});return ()=>{active=false}},[])
  const [state,update]=useState({me:null,online:[],rooms:[],room:null,used:0,track:0,car:0,view:available?'connecting':'setup',scope:'group',messages:[]})
  const socket=useRef(null),frame=useRef(null)
- const login=useRef(null),auth=useRef(null)
- const [err,error]=useState(''),[load,refresh]=useState(0),[signing,setSigning]=useState(false)
+ const [err,error]=useState(''),[load,refresh]=useState(0)
  const patch=data=>update(s=>({...s,...data}))
  const send=React.useCallback(a=>{error('');socket.current?.send(a)},[])
  useEffect(()=>{
@@ -187,15 +184,14 @@ export default function MathyKart({student,onBack}){
    if(m.type==='finish')patch({view:'waiting',result:m})
    if(m.type==='result'){error('');patch({view:'result',result:m})}
   }
-  async function connect(){
+  function connect(){
    if(!available){patch({view:'setup'});return}
    error('');patch({view:'connecting',me:null,room:null,recovering:false,warming:false})
-   try{
-    const token=login.current||(await supabase?.auth.getSession())?.data?.session?.access_token
-    if(cancelled)return
-    if(!token){patch({view:'login'});return}
-    if(!cancelled&&available)socket.current=online(url,student,token,receive)
-   }catch(e){if(!cancelled){error(e.message);patch({view:'lost',recovering:false})}}
+   const id=Number(student?.id)
+   if(!Number.isSafeInteger(id)||id<1){
+    error('Vuelve a abrir tu perfil de MathWallet.');patch({view:'lost'});return
+   }
+   socket.current=online(url,student,receive)
   }
   connect()
   return ()=>{cancelled=true;socket.current?.close();socket.current=null}
@@ -205,20 +201,10 @@ export default function MathyKart({student,onBack}){
  const back=()=>{if(room)send({type:'leave'});patch({view:'home',tip:''});error('')}
  const create=solo=>send({type:'create',car,track,scope,solo})
  const quit=()=>{if(confirm('¿Abandonar? Se conserva la pregunta y las monedas recogidas, sin bono de puesto.'))onBack?.()}
- const close=()=>{if(view==='road')quit();else if(['login','lost','setup','connecting','home','waiting'].includes(view))onBack?.();else back()}
+ const close=()=>{if(view==='road')quit();else if(['lost','setup','connecting','home','waiting'].includes(view))onBack?.();else back()}
  const change=(key,value)=>patch({[key]:value})
- async function identify(e){
-  e.preventDefault();if(signing)return;setSigning(true);error('')
-  const f=new FormData(e.currentTarget)
-  try{
-   auth.current??=createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'mk-school-session'}})
-   const {data,error:err}=await auth.current.auth.signInWithPassword({email:f.get('email'),password:f.get('password')})
-   if(err||!data.session)throw Error()
-   login.current=data.session.access_token;refresh(n=>n+1)
-  }catch{error('No pudimos iniciar la sesión de alumno. Revisa tu cuenta.')}finally{setSigning(false)}
- }
  const panel=view==='track'||view==='car'
- if(!loaded&&!['connecting','lost','login','setup'].includes(view))return <main className="mk-shell mk-loading"><p>Preparando la pista…</p></main>
+ if(!loaded&&!['connecting','lost','setup'].includes(view))return <main className="mk-shell mk-loading"><p>Preparando la pista…</p></main>
  return <main className="mk-shell">
  {view==='road'?<Road race={state.race} player={me} packet={frame} send={send} messages={state.messages} quit={quit}/>:<>
  <div className="mk-bg"/>
@@ -255,7 +241,6 @@ export default function MathyKart({student,onBack}){
    <small>Mantén esta pantalla abierta. No necesitas volver a tocar «Correr».</small>
   </div>}
   {panel&&<Garage selection={view} set={{car,track,update:change}} close={back} me={{...me,avatar}}/>}
-  {view==='login'&&<form className="mk-panel" onSubmit={identify}><h2>Cuenta de alumno</h2><p>Entra con la cuenta vinculada a tu perfil. Todas las carreras abonan Mc reales.</p><input type="email" name="email" autoComplete="username" placeholder="Correo escolar" required/><input type="password" name="password" autoComplete="current-password" placeholder="Contraseña" required/><button className="mk-go" disabled={signing}>{signing?'Verificando…':'Entrar a MathyKart'}</button></form>}
   {view==='lobby'&&<Lobby state={state} scope={scope} choose={x=>change('scope',x)} join={id=>send({type:'join',id,car})} create={()=>create(false)} close={back}/>}
   {view==='gate'&&<div className="mk-panel"><Prompt q={state.q} send={send} tip={state.tip}/><button onClick={back}>Salir de la sala</button></div>}
   {view==='ready'&&<div className="mk-panel mk-roster">
@@ -276,7 +261,7 @@ export default function MathyKart({student,onBack}){
     <div className="mk-row">Bono por puesto <b>+{result.bonus} Mc</b></div>
     <button className="mk-go" onClick={back}>Volver al garaje <ArrowRight/></button>
   </div>}
-  {view==='lost'&&<div className="mk-panel"><h2>Conexión de MathyKart</h2><p>{err}</p>{/cuenta|sesión|vínculo/i.test(err)&&<button onClick={()=>{login.current=null;patch({view:'login'});error('')}}>Usar otra cuenta</button>}<button className="mk-go" onClick={()=>refresh(n=>n+1)}>Volver a conectar</button></div>}
+  {view==='lost'&&<div className="mk-panel"><h2>Conexión de MathyKart</h2><p>{err}</p><button className="mk-go" onClick={()=>refresh(n=>n+1)}>Volver a conectar</button></div>}
  </div>}
  </>}
  {state.recovering&&<div className="mk-reconnect" role="status"><Radio/> Reconectando a la sala…</div>}

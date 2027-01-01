@@ -1,4 +1,3 @@
-import KartControl from './KartControl'
 import {
   CalendarDays,
   Coins,
@@ -83,8 +82,6 @@ export default function TeacherDashboard({
             </p>
           )}
         </section>
-
-        <KartControl />
 
         <section className="period-status-card">
           <span className="period-status-icon">
@@ -175,7 +172,7 @@ export default function TeacherDashboard({
         </button>
 
         <button type="button" className="main-dashboard-action mw-control-action" onClick={onMathy}>
-          <span className="dashboard-action-icon" aria-hidden="true">🎮</span><span className="dashboard-action-copy"><strong>Control de Mathy</strong><small>Abre o cierra niveles para todos los alumnos</small></span>
+          <span className="dashboard-action-icon" aria-hidden="true">🎮</span><span className="dashboard-action-copy"><strong>Control de Mathy</strong><small>Gestiona niveles, puertas y carreras</small></span>
         </button>
         <button
           type="button"

@@ -100,15 +100,15 @@ globalThis.fetch=async(url,opts)=>{
  const json=Response.json
  if(opts.headers.apikey!=='sb_secret_test-only')throw Error('Falta clave de servicio')
  if(!url.endsWith('/auth/v1/user')&&opts.headers.Authorization)throw Error('No enviar la clave privada como JWT')
- if(url.endsWith('/auth/v1/user'))return json({id:opts.headers.Authorization.slice(7)})
+ if(url.endsWith('/auth/v1/user'))throw Error('No debe pedir sesión escolar')
  const data=JSON.parse(opts.body)
  if(url.endsWith('mw_kart_estado'))return json({abierto:true,revision:1})
- if(url.endsWith('v3_perfil')){
-  if(data.p_uid!=='test-token-0123456789-'+data.p_alumno)return json({}, {status:403})
+ if(url.endsWith('v3_perfil_directo')){
+  if(!Number.isSafeInteger(data.p_alumno)||data.p_alumno<1||data.p_alumno===21||Object.keys(data).length!==1)return json({}, {status:403})
   const id=String(data.p_alumno)
   return json({id,name:'Piloto '+id,group:'1A',grade:1,period:'2026:4',periodNumber:4,cycle:'2026',used:ledger.get(id)||0,avatar:{modelo:'H',look:{}}})
  }
- if(url.endsWith('v3_inicio')){
+ if(url.endsWith('v3_inicio_directo')){
   if(data.p_periodo!==4||(!data.p_solo&&data.p_alumnos.length<3))return json({}, {status:403})
   data.p_alumnos.forEach(x=>ledger.set(String(x),1));return json(true)
  }
@@ -124,7 +124,7 @@ const client=id=>{
  let queue=[],waits=[]
  const ws=new WebSocket('ws://127.0.0.1:'+port+'/kart',{origin})
  const send=m=>ws.send(JSON.stringify(m))
- ws.on('open',()=>send({type:'login',version:3,id,token:'test-token-0123456789-'+id}))
+ ws.on('open',()=>send({type:'perfil',version:3,id}))
  ws.on('message',r=>{let m=JSON.parse(r),i=waits.findIndex(w=>w.f(m));if(i>-1)waits.splice(i,1)[0].resolve(m);else queue.push(m)})
  const get=(type,ok=()=>true)=>new Promise(resolve=>{
   const f=m=>m.type===type&&ok(m),i=queue.findIndex(f)
@@ -133,6 +133,9 @@ const client=id=>{
  return {send,get,ws}
 }
 try{
+ const refused=client(21),bad=client(-1)
+ for(const test of [refused,bad]) assert.equal((await test.get('error')).type,'error')
+ console.log('OK · no admite perfiles inexistentes o ID no válido')
  const a=client(1),b=client(2)
  await Promise.all([a.get('status'),b.get('status')])
  a.send({type:'create',car:1,track:14,scope:'group'})
@@ -145,6 +148,13 @@ try{
   const choice=q.choices.findIndex(o=>{const [a,b=1]=o.split('/').map(Number);return a/b===n/d+u/z||Math.abs(a/b-(n/d+u/z))<1e-8})
   cl.send({type:'answer',den,choice})
  }
+ const solo=client(99)
+ await solo.get('status')
+ solo.send({type:'create',track:4,car:1,solo:true})
+ answer(solo,(await solo.get('gate')).q)
+ assert.equal((await solo.get('start')).players.length,20)
+ solo.ws.close()
+ console.log('OK · carrera individual desde el perfil sin credenciales')
  answer(a,gates[0].q)
  await a.get('ready')
  a.send({type:'start'});await a.get('error')

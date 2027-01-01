@@ -1,0 +1,34 @@
+MathyKart | Entrada directa desde el perfil
+
+Para la instalación existente de MathWallet con MathyKart oficial (SQL 08) y el control docente (SQL 09). NO se instala el parche de dispositivos ni el SQL 10. No hay que agregar variables, crear cuentas de alumno ni cambiar el plan de Render.
+
+Importante: el alumno entra por el ID del perfil abierto. Su QR no acredita identidad. Quien pueda abrir ese perfil puede jugar, gastar intentos y ganar Mc para ese alumno. Los premios siguen calculándose en el servidor. No compartas códigos o enlaces de alumnos.
+
+1. Espera a que terminen las carreras. Haz una copia de tu proyecto y de tu base. Conserva tus cambios propios si modificaste alguno de los archivos del ZIP. Combina las carpetas src, kart-server y supabase con las de ~/mathwallet. No borres las carpetas existentes ni sustituyas los archivos de dependencias.
+
+2. En Supabase abre SQL Editor → New query. Pega completo supabase/11_MathyKart_Acceso_Directo.sql, de begin; a commit; y pulsa Run. No ejecutes 10 ni repitas 08 y 09. Si hay un error, detente sin publicar y revisa el mensaje. El SQL 11 solo crea dos funciones privadas del servidor; no elimina vínculos, partidas, saldos o intentos.
+
+Puedes verificar en una consulta nueva:
+select to_regprocedure('public.mw_kart_v3_perfil_directo(bigint)') as perfil,
+       to_regprocedure('public.mw_kart_v3_inicio_directo(uuid,bigint[],integer,integer,text,boolean)') as salida,
+       public.mw_kart_estado() as estado;
+Ambas funciones deben existir y el estado debe indicar si está abierto. Eso no inicia una partida.
+
+3. Desde la terminal del Chromebook, en tu copia del repositorio:
+cd ~/mathwallet
+npm run build
+npm test --prefix kart-server
+
+Si todo sale bien, publica solo los archivos del parche:
+git add src/App.jsx src/components/TeacherDashboard.jsx src/components/MathyControl.jsx src/components/MathyControl.css src/kart/MathyKart.jsx src/kart/connect.js kart-server/server.mjs kart-server/test.mjs supabase/11_MathyKart_Acceso_Directo.sql
+git diff --cached --stat
+git commit -m "MathyKart: acceso directo desde el perfil y control docente"
+git push origin main
+
+Si aparecen otros archivos preparados para el commit, revisa antes de continuar. Si ya hay un archivo igual, Git no lo mostrará como modificado.
+
+4. Comprueba en Render y Vercel que ambos desplegaron el nuevo commit. Si no se hace automáticamente, inicia el despliegue del nuevo commit desde cada panel. No uses un despliegue antiguo. No cambies VITE_MATHYKART_WS. En el navegador abre la URL HTTPS del servicio de Render con /directo al final, no la de Vercel ni la de WebSocket. Debe responder «MathyKart · acceso directo». La ruta /estado indica si está abierto o cerrado. La primera visita puede tardar si el servicio estaba dormido. /directo verifica la versión del servidor, no los premios.
+
+5. Cierra y vuelve a abrir MathWallet en el teléfono. Si aún aparece el formulario, comprueba la versión de Vercel y recarga la página. En el perfil del maestro → Control de Mathy → MathyKart está el único interruptor general. Si ya está abierto no hagas nada. Si está cerrado, abrirlo es una sola acción para toda la escuela. No existen aprobaciones por alumno.
+
+6. Con un perfil autorizado de 1.º o 2.º, abre MathyKart → Correr. Debe verse el garaje con el nombre del alumno, sin credenciales. Solo: elige Correr en solitario. Grupo: uno crea la sala y al menos otros dos se unen. Todos deben resolver la pregunta. Las carreras son oficiales: al comenzar se abonan 20 Mc y se consume un intento. Al terminar se suma 1 Mc por moneda y el bono por puesto (10, 8, 6, 4, 2 para los primeros cinco). Comprueba el historial y el saldo al terminar. Se mantienen las 50 carreras por alumno y periodo. No hagas una carrera solo para probar si no quieres consumir un intento.

@@ -1,4 +1,5 @@
 import KartControl from './KartControl'
+import './MathyControl.css'
 import { useEffect, useState } from 'react'
 import { obtenerBloqueos, cambiarBloqueos } from '../services/mathwallet'
 import { getSuperMathyLocks, setSuperMathyLocks, setSuperMathyGrade } from '../services/superMathy'
@@ -15,6 +16,7 @@ export default function MathyControl() {
   const max = adventure === 1 ? 100 : 50,
     label = adventure === 3 ? 'Super Mathy' : `Mathy ${adventure}`
   useEffect(() => {
+    if (adventure === 4) { setBusy(false); return }
     let live = true
     setBusy(true)
     setError('')
@@ -58,28 +60,29 @@ export default function MathyControl() {
   }
   const levels = rows.filter((r) => r.aventura === adventure)
   return (
-    <>
-    <KartControl />
-    <section className="mw-control coin-form">
-      <span className="eyebrow">EL MAESTRO MARCA EL RITMO</span>
-      <h2>Misiones disponibles</h2>
-      <p>Controla qué retos pueden resolver los alumnos. Los logros anteriores se conservan.</p>
-      <div className="tabs">
-        {[1, 2, 3].map((n) => (
+    <section className="mw-control coin-form mw-games-control">
+
+      <div className="tabs mw-game-tabs" role="group" aria-label="Juego que quieres controlar">
+        {[1, 2, 3, 4].map((n) => (
           <button
             key={n}
-            disabled={busy}
+            type="button"
+            aria-pressed={adventure === n}
+            disabled={busy && n !== 4}
             className={adventure === n ? 'active' : ''}
             onClick={() => {
+              setError('')
+              setNotice('')
               setAdventure(n)
               setFrom(1)
               setTo(n === 1 ? 100 : 50)
             }}
           >
-            {n === 3 ? 'Super Mathy' : `Mathy ${n}`}
+            {n === 4 ? 'MathyKart' : n === 3 ? 'Super Mathy' : `Mathy ${n}`}
           </button>
         ))}
       </div>
+      {adventure === 4 ? <KartControl /> : <>
       {adventure === 3 && (
         <div className="mw-range">
           <button className="primary" disabled={busy} onClick={() => save(true, 1, 50)}>
@@ -198,7 +201,7 @@ export default function MathyControl() {
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
+      </>}
     </section>
-    </>
   )
 }

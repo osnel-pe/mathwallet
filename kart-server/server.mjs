@@ -7,18 +7,19 @@ const origin=process.env.MATHYKART_ORIGIN?.trim().replace(/\/$/,'')
 const root=process.env.SUPABASE_URL?.replace(/\/$/,'')
 const key=(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY)?.trim()
 if((!/^https:\/\/[^/]+$/.test(origin)||!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(root)||!key))throw Error('Revisa MATHYKART_ORIGIN, SUPABASE_URL y la clave privada de Supabase.')
-const rpc=async(name,args,token)=>{
+const rpc=async(name,args)=>{
  const headers={apikey:key,'Content-Type':'application/json'}
- if(token)headers.Authorization='Bearer '+token
- else if(!key.startsWith('sb_secret_'))headers.Authorization='Bearer '+key
- const res=await fetch(root+(name?'/rest/v1/rpc/mw_kart_'+name:'/auth/v1/user'),{
-  method:name?'POST':'GET',headers,body:name?JSON.stringify(args):undefined,signal:AbortSignal.timeout(8000)
+ if(!key.startsWith('sb_secret_'))headers.Authorization='Bearer '+key
+ const res=await fetch(root+'/rest/v1/rpc/mw_kart_'+name,{
+  method:'POST',headers,body:JSON.stringify(args),signal:AbortSignal.timeout(8000)
  })
- if(!res.ok&&name==='v3_inicio'){
+ if(!res.ok){
   const detail=await res.json().catch(()=>null)
   if(detail?.message==='MathyKart está cerrado por el maestro.')throw Error(detail.message)
+  if(detail?.code==='PGRST202')throw Error('Falta instalar el SQL 11 de acceso directo de MathyKart.')
+  if(name==='v3_perfil_directo')throw Error('No se pudo abrir el perfil de MathyKart. Revisa el grupo y el periodo del alumno.')
+  throw Error('No se confirmó la carrera. Revisa el periodo y el registro de premios.')
  }
- if(!res.ok)throw Error(!name?'La sesión de alumno no está vigente.':name==='v3_perfil'?'No se verificó tu cuenta. Revisa el vínculo de alumno y la instalación de MathyKart v3.':'No se confirmó la carrera. Revisa el periodo y el registro de premios.')
  return res.json()
 }
 const access=async()=>{
@@ -32,10 +33,10 @@ const wallet={
  async reserve(id,members,track,solo){
   const args={p_folio:id,p_alumnos:members.map(p=>Number(p.id)),p_pista:track,p_periodo:members[0].periodNumber,p_ciclo:members[0].cycle,p_solo:solo}
   let ok
-  try{ok=await rpc('v3_inicio',args)}
+  try{ok=await rpc('v3_inicio_directo',args)}
   catch(e){
    if(!['TimeoutError','AbortError','TypeError'].includes(e.name))throw e
-   ok=await rpc('v3_inicio',args)
+   ok=await rpc('v3_inicio_directo',args)
   }
   if(ok!==true)throw Error('No se confirmó el inicio de carrera.')
  },
@@ -48,6 +49,10 @@ const server=createServer((req,res)=>{
  if(req.url==='/health'){
   res.writeHead(200,{'Content-Type':'text/plain','Cache-Control':'no-store'})
   res.end('MathyKart v3 · ok')
+ }
+ else if(req.url==='/directo'){
+  res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'})
+  res.end('MathyKart · acceso directo')
  }
  else if(req.url==='/estado'){
   access().then(data=>{res.writeHead(200,{'Content-Type':'text/plain','Cache-Control':'no-store'});res.end(data.abierto?'MathyKart · abierto':'MathyKart · cerrado')})
@@ -81,13 +86,12 @@ wss.on('connection',ws=>{
     if(a.type==='ping'){reply({type:'pong',at:a.at});return}
     await game.act(player,a);return
    }
-   if(checking||a.type!=='login'||!Number.isSafeInteger(+a.id)||+a.id<1)throw Error('Acceso no válido.')
+   if(a.type==='login')throw Error('Actualiza MathWallet para entrar desde tu perfil.')
+   if(checking||a.type!=='perfil'||!Number.isSafeInteger(a.id)||a.id<1)throw Error('Acceso no válido.')
    checking=true
    if(a.version!==3)throw Error('Actualiza MathWallet para entrar a MathyKart.')
-   if(typeof a.token!=='string'||a.token.length<20)throw Error('Se necesita una cuenta vinculada.')
-   const auth=await rpc(null,null,a.token)
-   const user=await rpc('v3_perfil',{p_uid:auth.id,p_alumno:+a.id})
-   if(!user||Number(user.id)!==+a.id||![1,2].includes(user.grade)||!user.periodNumber)throw Error('No se confirmó la cuenta del alumno.')
+   const user=await rpc('v3_perfil_directo',{p_alumno:a.id})
+   if(!user||Number(user.id)!==+a.id||![1,2].includes(user.grade)||!user.periodNumber)throw Error('No se encontró un perfil de alumno válido.')
    const previous=game.people.get(String(user.id))
    if(!previous?.race&&!previous?.pending&&!(await access()).abierto)throw Error('MathyKart está cerrado por el maestro.')
    if(ws.readyState!==1)return

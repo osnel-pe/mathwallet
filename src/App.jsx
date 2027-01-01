@@ -563,7 +563,7 @@ export default function App() {
   )
   if (screen === 'juego-imagenes' && role === 'student' && student) {
     const volver = () => openStudent(student.id, 'student-profile')
-    return <Shell title="Lucky game" onBack={volver}>
+    return <Shell title="Las cinco imágenes" onBack={volver}>
       <Juego api={bonosApi} key={student.id} student={student}/>
     </Shell>
   }
@@ -1395,7 +1395,7 @@ function StudentProfile({
           <span className="dashboard-action-icon" aria-hidden="true">🎮</span>
           <span className="dashboard-action-copy">
             <strong>Jugar con Mathy</strong>
-            <small>Tres aventuras · Aprende, avanza y gana MathCoins</small>
+            <small>Cuatro juegos · Aprende, avanza y gana MathCoins</small>
           </span>
         </button>
       )}
@@ -1404,7 +1404,7 @@ function StudentProfile({
         <button type="button" className="main-dashboard-action goals-action" onClick={onJuego}>
           <span className="dashboard-action-icon"><Coins size={25}/></span>
           <span className="dashboard-action-copy">
-            <strong>Lucky game</strong>
+            <strong>Las cinco imágenes</strong>
             <small>Un giro al día</small>
           </span>
         </button>

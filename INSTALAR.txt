@@ -1,0 +1,28 @@
+MathyKart · Conexión automática en Render Free
+
+Requisito: MathWallet con el parche de control del maestro y MathyKart v3 ya instalado.
+Solo cambia el cliente. No ejecutes SQL ni cambies las variables de Render, Vercel o Supabase.
+
+1. Haz una copia de los tres archivos de src/kart antes de reemplazarlos.
+2. Copia la carpeta src del ZIP a ~/mathwallet, combinándola con la existente.
+   Reemplaza únicamente connect.js, MathyKart.jsx y kart.css. No borres los otros archivos.
+3. En la terminal de tu Chromebook, ejecuta:
+
+cd ~/mathwallet
+npm run build
+
+4. Si compila sin errores, ejecuta:
+
+git add src/kart/connect.js src/kart/MathyKart.jsx src/kart/kart.css
+git diff --cached --stat
+
+Comprueba que solo estén los archivos que quieras publicar. Si es así:
+
+git commit -m "MathyKart: conexión automática al despertar Render"
+git push origin main
+
+5. Comprueba que Vercel publicó la nueva versión en Production. Si la aplicación estaba abierta, cierra y vuelve a abrir MathWallet. Si Render se despliega automáticamente al subir a GitHub, haz la publicación cuando no se jueguen carreras. Este parche no modifica el servidor.
+
+6. Para comprobarlo, espera más de 15 minutos sin conexiones ni visitas al servicio de Render. No abras /health ni /estado, ya que despertarían el servidor antes de la prueba. Un alumno con cuenta vinculada debe abrir MathyKart y mantener la pantalla abierta. Según el estado de Render, el acceso puede ser inmediato o tardar alrededor de un minuto. Si el acceso tarda, se reintenta automáticamente hasta 135 segundos. No se inicia una carrera por entrar al garaje ni se cobran intentos por la espera.
+
+El servicio gratuito sigue sujeto a pausas, límites de uso y posibles interrupciones. No se usa una tarea externa para mantenerlo activo. Si el servidor devuelve un rechazo de la cuenta o del maestro, el juego deja de reintentar y avisa. Los intentos cesan también al salir. El tiempo de reconexión de una partida en curso sigue siendo de 23,5 segundos.
