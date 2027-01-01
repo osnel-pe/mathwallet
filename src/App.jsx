@@ -563,7 +563,7 @@ export default function App() {
   )
   if (screen === 'juego-imagenes' && role === 'student' && student) {
     const volver = () => openStudent(student.id, 'student-profile')
-    return <Shell title="Las cinco imágenes" onBack={volver}>
+    return <Shell title="Lucky game" onBack={volver}>
       <Juego api={bonosApi} key={student.id} student={student}/>
     </Shell>
   }
@@ -1404,7 +1404,7 @@ function StudentProfile({
         <button type="button" className="main-dashboard-action goals-action" onClick={onJuego}>
           <span className="dashboard-action-icon"><Coins size={25}/></span>
           <span className="dashboard-action-copy">
-            <strong>Las cinco imágenes</strong>
+            <strong>Lucky game</strong>
             <small>Un giro al día</small>
           </span>
         </button>
