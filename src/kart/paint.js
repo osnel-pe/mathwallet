@@ -1,4 +1,5 @@
 import {gantry,board,finishBurst} from './finish.js'
+import {approach,signLayout} from './arrival.js'
 import {scenery,chassis,artworkReady} from './art.js'
 import {paint} from '../atelier/retrato'
 import {lookOf} from '../atelier/catalogo'
@@ -255,15 +256,15 @@ export function renderer(screen,track,players){
  const observer=new ResizeObserver(size);observer.observe(screen);size()
  function road(me,others,time,intro,end=0){
   if(!w||!h)return
-  const portrait=w<h
+  const {gap,blend,side:cameraSide,portrait}=approach(track,me,w,h)
   const shot=intro>4.25?2:intro>3.18?1:0
   const horizon=h*(portrait?.364:.368)
-  const depth=shot===2?23:shot===1?9.3:13+end*14
+  const depth=shot===2?23:shot===1?9.3:13+blend*3+end*7
   const focus=me.d-depth
-  const side=shot===2?.42:shot===1?-.66:me.x*.74*(1-end*.6)
+  const side=shot===2?.42:shot===1?-.66:cameraSide
   const base=h*(portrait?.75:.81)
-  const pitch=(base-horizon)*(13+end*7)
-  const rw=(portrait?w*.54:Math.min(w*.42,h*.75))*(13+end*6)
+  const pitch=(base-horizon)*(13+blend*3+end*5)
+  const rw=(portrait?w*.54:Math.min(w*.42,h*.75))*(13+blend*1.4+end*3)
   const pan=clamp(curve(track,me.d)*.32+Math.sin(me.d/479)*.18,-.45,.45)
   const mist=dark?'#816dff':'#d1f8ff'
   const crop=portrait?1140:1810
@@ -272,6 +273,7 @@ export function renderer(screen,track,players){
   box(c,0,horizon*.75,w,horizon*.25+30,horizonTint)
   box(c,0,horizon,w,h-horizon,ground)
   const pieces=[],objects=new Map()
+  let finishSign=null
   let bend=0,dir=0
   const view=123,unit=2,offset=focus-Math.floor(focus/unit)*unit
   for(let i=2;i<=view;i++){
@@ -323,6 +325,19 @@ export function renderer(screen,track,players){
   // El arco se dibuja a escala del circuito, no desaparece al acercarse.
   // Solo se recorta el travesaño cuando pasa sobre la cámara.
   const start=d===28
+  if(!start&&gap<=180){
+   const sign=signLayout(p,w,h,gap)
+   const base=sign.y+sign.height*.42
+   // Mantener los pilares unidos al asfalto, incluso si el coche va por la orilla.
+   const pillar=Math.min(.36*s,w*.13)
+   for(const side of [-1,1]){
+    const x=p.mid+side*1.0*s-pillar*.5
+    c.drawImage(gates[1],side<0?0:1280,242,256,460,x,base,pillar,Math.max(1,p.y-base))
+   }
+   finishSign=sign
+   c.restore()
+   return
+  }
   const gate=gates[start?0:1],width=2.37*s,height=width*702/1536
   const left=p.mid-width*.5
   // El piloto pasa por debajo del panel, con la cámara a ras de pista.
@@ -459,6 +474,7 @@ export function renderer(screen,track,players){
   const width=Math.min(w*.45,label.len*size/23),height=2.25*size
   let px=clamp(x,width/2+4,w-width/2-4),py=y-5
   if(py<h*.24||py>h*.91)continue
+  if(finishSign&&py-height<finishSign.y+finishSign.height*.5+4)continue
   for(let j=0;j<3&&rects.some(a=>Math.abs(a.x-px)<(a.w+width)*.5+5&&Math.abs(a.y-py)<height);j++)py-=height
   if(py<h*.235||y-py>height*2.5)continue
   rects.push({x:px,y:py,w:width})
@@ -495,6 +511,18 @@ export function renderer(screen,track,players){
    c.beginPath();c.moveTo(w/2+Math.cos(a)*u*w,h*.45+Math.sin(a)*u*h)
    c.lineTo(w/2+Math.cos(a)*(u+.1)*w,h*.45+Math.sin(a)*(u+.1)*h);c.stroke()
   }
+  c.restore()
+ }
+ // El letrero de meta no puede quedar detrás de un rival, fuera de la
+ // pantalla ni cortado por un segmento del asfalto.
+ if(finishSign){
+  const {x,y,width,height}=finishSign
+  c.save()
+  const left=x-width*.5,top=y-height*.5
+  c.shadowBlur=12;c.shadowColor='#04102299'
+  box(c,left+1,top+height*.14,width-2,height*.84,'#06132b')
+  c.shadowBlur=0
+  c.drawImage(gates[1],0,0,1536,242,left,top,width,height)
   c.restore()
  }
  if(end>0)finishBurst(c,w,h,end)

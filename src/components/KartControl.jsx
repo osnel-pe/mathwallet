@@ -50,7 +50,7 @@ export default function KartControl(){
       if(error)throw error
       update(data)
     }catch(e){
-      setMessage(e.message?.includes('docente autorizado')?'Tu cuenta no está autorizada para controlar MathyKart.':e.message?.includes('Otro maestro')?'Otro maestro cambió el estado. Revisa el nuevo valor.':'No se confirmó el cambio. Comprueba el estado antes de reintentar.')
+      setMessage((e.message?.includes('docente autorizado')||e.message?.includes('condiciones de docente'))?'Revisa que estés en tu cuenta de maestro con correo confirmado. Si ya lo estás, comprueba el permiso de MathyKart en Supabase.':e.message?.includes('Otro maestro')?'Otro maestro cambió el estado. Revisa el nuevo valor.':'No se confirmó el cambio. Comprueba el estado antes de reintentar.')
       await reload()
     }finally{setSaving(false)}
   }

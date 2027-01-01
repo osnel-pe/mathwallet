@@ -245,3 +245,11 @@
 .mk-shell .mk-grid-preview canvas{margin-right:9px}
 .mk-shell .mk-roster .mk-row{min-height:36px;flex-shrink:0}
 .mk-shell .mk-roster>button{flex-shrink:0}
+
+/* En una pantalla corta, el marcador no debe tapar el arco de meta. */
+@media(max-height:740px){
+ .mk-shell .mk-finish{top:auto;bottom:calc(6% + env(safe-area-inset-bottom));gap:4px}
+ .mk-shell .mk-finish svg{display:none}
+ .mk-shell .mk-finish b{font-size:clamp(26px,5vh,36px)}
+ .mk-shell .mk-finish span{font-size:14px;padding:5px 14px;white-space:nowrap}
+}

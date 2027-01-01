@@ -6,6 +6,7 @@ import {faces} from './league.js'
 import {online} from './connect.js'
 import {motor} from './motor.js'
 import {timeline} from './timeline.js'
+import {arrivalDuration,arrivalPose} from './arrival.js'
 import {ready} from './art.js'
 import './kart.css'
 const rawUrl=(import.meta.env.VITE_MATHYKART_WS||'').trim()
@@ -66,7 +67,7 @@ function Chat({send,messages}){
   </form>
  </div>
 }
-function Road({race,player,packet,send,messages,quit,finish}){
+function Road({race,player,packet,send,messages,quit,finish,complete}){
  const screen=useRef(null),ctrl=useRef(0),[hud,set]=useState({place:1,energy:46,coins:0,v:0,delay:5,progress:0,time:0})
  const [chat,toggle]=useState(false),[sound,volume]=useState(false)
  const [notice,show]=useState(null)
@@ -87,7 +88,9 @@ function Road({race,player,packet,send,messages,quit,finish}){
   volume(!!engine.current)
  }
  const track=tracks[race.track],multiplayer=race.players.some(p=>!p.bot&&p.id!==player.id)
- const final=useRef(null)
+ useEffect(()=>{if(hud.remaining<=180&&chat)toggle(false)},[chat,hud.remaining])
+ const final=useRef(null),done=useRef(null)
+ done.current=complete
  final.current=finish
  const control=(b,on)=>{
   if(final.current)return
@@ -104,7 +107,7 @@ function Road({race,player,packet,send,messages,quit,finish}){
  useEffect(()=>{
   const players=race.players.map(x=>({...x})),me=players.find(x=>x.id===player.id)
   const view=renderer(screen.current,makeTrack(race.track),players)
-  let id,last=0,frame=-1,finishAt=null
+  let id,last=0,frame=-1,arrival=null,lastPaint=null,wasCrossed=false
   const buffer=timeline(players,115)
   function draw(t){
    const data=packet.current
@@ -112,16 +115,30 @@ function Road({race,player,packet,send,messages,quit,finish}){
     frame=data.frame;buffer.packet(data,t)
    }
    const delay=(race.start-performance.now())/1000
-   const time=buffer.read(t)
+   const time=arrival?arrival.time:buffer.read(t)
    const result=final.current
-   if(result?.seconds&&finishAt===null)finishAt=t
-   const elapsed=finishAt===null?0:(t-finishAt)/1000
-   const end=elapsed>0?clamp((elapsed-.14)/1.45,0,1):0
-   const focus=result?.seconds&&elapsed>.14?{...me,d:track.length+24*(1-(1-end)**2),v:0,boost:0,hit:0,turn:0}:me
-   view.road(focus,players,t/1000,delay,end)
-   if(t-last>65){
-    last=t;set({place:rank(players).indexOf(me)+1,energy:Math.floor(me.energy),coins:me.coins,v:Math.floor(me.v*3.6),delay,progress:clamp(me.d/track.length,0,1),time,hit:me.hit,boost:me.boost,eventId:me.eventId,effect:me.effect,delta:me.delta})
+   if(result?.seconds&&!arrival){
+    // Conservar el último cuadro realmente visto, no el último que llegó por red.
+    const source=lastPaint||me
+    const d=Math.max(0,Math.min(source.d,track.length))
+    arrival={at:{...source,d},time,elapsed:0,prev:t}
    }
+   let end=0,focus=me,crossed=false
+   if(arrival){
+    // El reloj de la escena avanza solo con cuadros pintados. Si se oculta
+    // la pestaña o el móvil tiene un tirón no se salta la línea de meta.
+    arrival.elapsed+=clamp((t-arrival.prev)/1000,0,.085);arrival.prev=t
+    const pose=arrivalPose(track,arrival.at,arrival.elapsed)
+    end=pose.post;crossed=pose.crossed
+    focus={...arrival.at,d:pose.d,x:pose.x,turn:0,boost:0,hit:0,v:0}
+   }
+   view.road(focus,players,t/1000,delay,end)
+   lastPaint={...focus}
+   if(t-last>65||crossed&&!wasCrossed){
+    last=t;wasCrossed=crossed
+    set({place:rank(players).indexOf(me)+1,energy:Math.floor(me.energy),coins:crossed?result.coins:me.coins,v:Math.floor(me.v*3.6),delay,progress:clamp(focus.d/track.length,0,1),remaining:Math.max(0,Math.ceil(track.length-focus.d)),crossed,time,hit:me.hit,boost:me.boost,eventId:me.eventId,effect:me.effect,delta:me.delta})
+   }
+   if(arrival&&arrival.elapsed>=arrivalDuration){done.current(result.id);return}
    id=requestAnimationFrame(draw)
   }
   id=requestAnimationFrame(draw)
@@ -131,17 +148,17 @@ function Road({race,player,packet,send,messages,quit,finish}){
  return <div className="mk-road">
   <canvas ref={screen} aria-label="Carrera en curso"/>
   <div className="mk-hud">
-   <div className="mk-pos"><div className="mk-driver"><Art avatar={player.avatar}/></div><b>{finish?.place||hud.place}º</b><span>/ {race.players.length}</span></div>
-   <div className="mk-meter"><span><em>{finish?'Meta':hud.progress>.94?Math.ceil(track.length*(1-hud.progress))+' m':track.country}</em><strong>{clock(finish?.seconds||hud.time)}</strong></span><div><i style={{width:hud.progress*100+'%'}}/></div></div>
+   <div className="mk-pos"><div className="mk-driver"><Art avatar={player.avatar}/></div><b>{hud.crossed&&finish?finish.place:hud.place}º</b><span>/ {race.players.length}</span></div>
+   <div className="mk-meter"><span><em>{hud.crossed?'Meta':hud.remaining<=180?'Meta · '+hud.remaining+' m':track.country}</em><strong>{clock(hud.crossed&&finish?finish.seconds:hud.time)}</strong></span><div><i style={{width:hud.progress*100+'%'}}/></div></div>
    <div className="mk-coin">◆ {20+hud.coins} Mc</div>
    {!finish&&<button onClick={quit} aria-label="Abandonar"><X/></button>}
   </div>
-  {finish&&<div className="mk-finish" role="status"><Flag/><b>¡Meta!</b><span>{finish.place}º de {finish.total} · {clock(finish.seconds)}</span></div>}
-  {!finish&&notice&&<div role="status"  className={'mk-pickup mk-'+notice.kind} key={notice.id}>{notice.name}</div>}
+  {hud.crossed&&finish&&<div className="mk-finish" role="status"><Flag/><b>¡Meta!</b><span>{finish.place}º de {finish.total} · {clock(finish.seconds)}</span></div>}
+  {!finish&&hud.remaining>45&&notice&&<div role="status"  className={'mk-pickup mk-'+notice.kind} key={notice.id}>{notice.name}</div>}
   {hud.delay>0&&<div className="mk-count">{hud.delay>3.8?track.country:hud.delay>3?cars[player.car].name:Math.ceil(hud.delay)}</div>}
-  {!finish&&hud.delay<=0&&hud.time<.75&&<div className="mk-count">¡YA!</div>}
+  {!finish&&hud.remaining>180&&hud.delay<=0&&hud.time<.75&&<div className="mk-count">¡YA!</div>}
   {!finish&&<><div className="mk-speed"><button onClick={audio} aria-label={sound?"Silenciar":"Activar sonido"}>{sound?<Volume2/>:<VolumeX/>}</button><span>{hud.v} km/h</span>{hud.hit>0?'¡Impacto!':hud.boost>0?'¡Turbo!':''}</div>
-  {multiplayer&&<div className="mk-talk"><button onClick={()=>toggle(!chat)} aria-label="Chat">{chat?<X/>:<MessageCircle/>}</button>{chat?<Chat send={send} messages={messages}/>:messages.slice(-1).map((m,i)=><span key={i}>{m.name}: {m.text}</span>)}</div>}
+  {multiplayer&&hud.remaining>180&&<div className="mk-talk"><button onClick={()=>toggle(!chat)} aria-label="Chat">{chat?<X/>:<MessageCircle/>}</button>{chat?<Chat send={send} messages={messages}/>:messages.slice(-1).map((m,i)=><span key={i}>{m.name}: {m.text}</span>)}</div>}
   <div className="mk-controls">
    <button {...touch(1)} aria-label="Izquierda"><ChevronLeft/></button>
    <button {...touch(2)} aria-label="Derecha"><ChevronRight/></button>
@@ -189,6 +206,12 @@ export default function MathyKart({student,onBack}){
  const socket=useRef(null),frame=useRef(null),arrival=useRef(null)
  const [err,error]=useState(''),[load,refresh]=useState(0)
  const patch=data=>update(s=>({...s,...data}))
+ const complete=id=>{
+  const scene=arrival.current
+  if(!scene||scene.id!==id)return
+  arrival.current=null
+  patch({view:scene.receipt?'result':'waiting',finish:null,result:scene.receipt||scene.result})
+ }
  const send=React.useCallback(a=>{error('');socket.current?.send(a)},[])
  useEffect(()=>{
   let cancelled=false
@@ -199,25 +222,20 @@ export default function MathyKart({student,onBack}){
    if(m.type==='reconnecting')patch({recovering:true})
    if(m.type==='frame'){frame.current=m;return}
    if(m.type==='error'){error(m.message);return}
-   if(m.type==='lost'){clearTimeout(arrival.current?.timer);arrival.current=null;error(e=>e||(m.initial?'El servidor tardó demasiado en responder. Revisa tu conexión y vuelve a intentarlo.':'Se cerró la conexión. Vuelve a entrar para revisar tu avance.'));patch({view:'lost',recovering:false,warming:false});return}
-   if(m.type==='status')patch({me:m.me,used:m.used,grade:m.grade,view:'home',finish:null})
+   if(m.type==='lost'){arrival.current=null;error(e=>e||(m.initial?'El servidor tardó demasiado en responder. Revisa tu conexión y vuelve a intentarlo.':'Se cerró la conexión. Vuelve a entrar para revisar tu avance.'));patch({view:'lost',recovering:false,warming:false});return}
+   if(m.type==='status'){arrival.current=null;frame.current=null;patch({me:m.me,used:m.used,grade:m.grade,view:'home',finish:null})}
    if(m.type==='lobby')patch({online:m.online,rooms:m.rooms,room:m.room})
    if(m.type==='gate')patch({view:'gate',q:m.q,tip:'',track:m.track})
    if(m.type==='retry')patch({tip:'Revisa tu respuesta. '+m.tip})
    if(m.type==='ready')patch({view:'ready'})
-   if(m.type==='start'){clearTimeout(arrival.current?.timer);arrival.current=null;frame.current=null;error('');patch({view:'road',finish:null,race:{...m,start:performance.now()+m.delay},messages:[]})}
+   if(m.type==='start'){arrival.current=null;frame.current=null;error('');patch({view:'road',finish:null,race:{...m,start:performance.now()+m.delay},messages:[]})}
    if(m.type==='chat')update(s=>({...s,messages:[...s.messages.slice(-4),m]}))
    if(m.type==='finish'){
     if(!m.seconds||!frame.current){patch({view:'waiting',result:m});return}
     // El abono sigue en el servidor, independientemente de la animación.
-    const scene={id:m.id,receipt:null}
+    const scene={id:m.id,receipt:null,result:m}
     arrival.current=scene
     patch({finish:m,result:m})
-    scene.timer=setTimeout(()=>{
-     if(cancelled||arrival.current!==scene)return
-     arrival.current=null
-     patch({view:scene.receipt?'result':'waiting',finish:null,result:scene.receipt||m})
-    },2050)
    }
    if(m.type==='result'){
     error('')
@@ -235,7 +253,7 @@ export default function MathyKart({student,onBack}){
    socket.current=online(url,student,receive)
   }
   connect()
-  return ()=>{cancelled=true;clearTimeout(arrival.current?.timer);arrival.current=null;socket.current?.close();socket.current=null}
+  return ()=>{cancelled=true;arrival.current=null;socket.current?.close();socket.current=null}
  },[student.id,load])
  const {view,car,track,me,used,room,grade,scope,result}=state
  const avatar=me?.avatar
@@ -247,7 +265,7 @@ export default function MathyKart({student,onBack}){
  const panel=view==='track'||view==='car'
  if(!loaded&&!['connecting','lost','setup'].includes(view))return <main className="mk-shell mk-loading"><p>Preparando la pista…</p></main>
  return <main className="mk-shell">
- {view==='road'?<Road race={state.race} player={me} packet={frame} send={send} messages={state.messages} quit={quit} finish={state.finish}/>:<>
+ {view==='road'?<Road race={state.race} player={me} packet={frame} send={send} messages={state.messages} quit={quit} finish={state.finish} complete={complete}/>:<>
  <div className="mk-bg"/>
  <header>
   <button aria-label="Volver" onClick={close}><ArrowLeft/></button>
