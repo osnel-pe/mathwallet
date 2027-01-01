@@ -44,22 +44,24 @@ export function makeTrack(id){
  return {...t,bends,items}
 }
 export function curve(track,d){
- if(d<55||d>track.length-50)return 0
- const w=(d-55)/(track.length-105)*track.bends.length
+ if(d<55||d>track.length-100)return 0
+ const w=(d-55)/(track.length-155)*track.bends.length
  return track.bends[Math.floor(w)]*Math.sin(Math.PI*(w%1))**2
 }
-const botNames='Nora Gael Elena Bruno Isa Alex Camila Leo Julia Dani Zoe Teo Emma Diego Maya Ian Sara Hugo Luisa Ana'.split(' ')
-export function grid(humans,seed){
+export const maxGrid=20,minSoloBots=9
+export const carWidth=.365,carLength=3.65
+export function grid(humans,seed,bots=maxGrid-humans.length){
+ if(!Number.isInteger(bots)||bots<0||bots+humans.length>maxGrid)throw RangeError('Parrilla no válida.')
  const r=random(seed)
  const all=humans.map(a=>({...a,bot:false}))
  const byName=new Map()
  for(const p of all)byName.set(p.name,(byName.get(p.name)||0)+1)
  for(const p of all)if(byName.get(p.name)>1)p.name+=' '+p.group+' · '+p.id.slice(-3)
- while(all.length<20){
+ while(all.length<humans.length+bots){
   const n=all.length
-  all.push({id:'cpu'+n,bot:true,name:byName.has(botNames[n])?botNames[n]+' · CPU':botNames[n],car:n%15,avatar:{modelo:n%2?'H':'M',look:{pelo:n%2?'fade':'bob',ropa:'bomber',piel:n%3?'blanco':'trigueno'}}})
+  all.push({id:'cpu'+n,bot:true,name:'',car:n%15,avatar:{modelo:n%2?'H':'M',look:{pelo:n%2?'fade':'bob',ropa:'bomber',piel:n%3?'blanco':'trigueno'}}})
  }
- return all.map((p,i)=>({...p,slot:i,d:-Math.floor(i/5)*6,x:lanes[(i+2)%5],v:0,energy:46,boost:0,hit:0,coins:0,lap:0,finished:0,turn:0,skill:33.6+r()*7.8,offset:r()*6,control:0,eventId:0,effect:null,delta:0}))
+ return all.map((p,i)=>({...p,slot:i,d:-Math.floor(i/5)*6,x:lanes[(i+2)%5],v:0,energy:46,boost:0,hit:0,coins:0,lap:0,finished:0,turn:0,skill:33.6+r()*7.8,offset:r()*6,control:0,eventId:0,effect:null,delta:0,contact:0}))
 }
 export function rank(players){
  return [...players].sort((a,b)=>a.quit!==b.quit&&(a.quit||b.quit)?a.quit?1:-1:a.finished&&b.finished?a.finished-b.finished:a.finished?-1:b.finished?1:b.d-a.d||a.slot-b.slot)
@@ -67,23 +69,67 @@ export function rank(players){
 function event(p,kind,delta=0){
  p.eventId++;p.effect=kind;p.delta=delta
 }
+// El servidor resuelve la trayectoria por ejes. Un coche no puede saltar
+// sobre otro ni con turbo: en un paso avanza menos que un largo de coche.
+function impact(rear,front,side=false){
+ const speed=rear.v-front.v
+ if(rear.contact||front.contact||(!side&&speed<1.25))return
+ rear.contact=front.contact=13
+ const force=side?3:clamp(speed*.48+2,3,9)
+ rear.v=Math.max(0,rear.v-force)
+ front.v=Math.min(55,front.v+force*.58)
+ rear.hit=Math.max(rear.hit,8)
+ front.boost=Math.max(front.boost,9)
+ event(rear,'bump');event(front,'push')
+}
+function moveSide(p,others,dx){
+ const dest=clamp(p.x+dx,-1.06,1.06)
+ let x=dest,hit=null
+ for(const q of others){
+  if(q===p||Math.abs(q.d-p.d)>=carLength-.00001)continue
+  if(dx>0&&q.x>p.x&&x>q.x-carWidth){x=q.x-carWidth;hit=q}
+  if(dx<0&&q.x<p.x&&x<q.x+carWidth){x=q.x+carWidth;hit=q}
+ }
+ p.x=clamp(x,-1.06,1.06)
+ if(hit){p.turn*=.25;impact(p,hit,true)}
+}
 export function step(track,players,frame){
- for(const p of players){
-  if(p.finished||p.quit) continue
+ const active=players.filter(p=>!p.finished&&!p.quit).sort((a,b)=>b.d-a.d||a.slot-b.slot)
+ for(const p of active){
+  p.contact=Math.max(0,(p.contact||0)-1)
+  p.boost=Math.max(0,p.boost-1);p.hit=Math.max(0,p.hit-1)
+ }
+ for(const p of active){
   const bend=curve(track,p.d)
-  const aim=p.bot?clamp(lanes[(p.slot+2)%5]+.12*Math.sin(p.offset+p.d/49)+bend*.08,-.85,.85):0
+  let aim=p.bot?clamp(lanes[(p.slot+2)%5]+.12*Math.sin(p.offset+p.d/49)+bend*.08,-.85,.85):0
+  if(p.bot){
+   const slow=active.some(q=>q!==p&&q.d>p.d&&q.d-p.d<10&&Math.abs(q.x-p.x)<carWidth+.05&&q.v<p.skill+1)
+   if(slow){
+    const free=lanes.filter(x=>active.every(q=>q===p||q.d-p.d< -5||q.d-p.d>12||Math.abs(q.x-x)>carWidth+.02))
+    if(free.length)aim=free.reduce((a,b)=>Math.abs(a-p.x)<Math.abs(b-p.x)?a:b)
+   }
+  }
   const steering=p.bot?(aim-p.x)*8:((p.control&1)?-1:0)+((p.control&2)?1:0)
   p.turn+=(steering-p.turn)*.25
-  p.x=clamp(p.x+tick*(1.25*p.turn-(p.bot?0:.48*bend)),-1.06,1.06)
+  moveSide(p,active,tick*(1.25*p.turn-(p.bot?0:.48*bend)))
   p.energy=Math.min(100,p.energy+.31)
   if(!p.bot&&(p.turboQueued||p.control&4)&&p.energy>=28&&p.boost<=0){p.energy-=28;p.boost=29;event(p,'turbo')}
   p.turboQueued=false
   if(p.bot&&frame%150===p.slot*5)p.boost=12
-  p.boost=Math.max(0,p.boost-1);p.hit=Math.max(0,p.hit-1)
   const target=(p.bot?p.skill:36.9)+(p.boost?10:0)-(p.hit?17:0)-(Math.abs(p.x)>.91?12:0)-(p.control&8?18:0)
   p.v+=clamp(target-p.v,-2.5,1.7)
-  const old=p.d
-  p.d+=p.v*tick
+ }
+ // Primero avanza el de delante. Se limita al que viene detrás a su parachoques.
+ for(let i=0;i<active.length;i++){
+  const p=active[i],old=p.d
+  let dest=old+p.v*tick,obstacle=null
+  for(let j=0;j<i;j++){
+   const q=active[j]
+   if(q.finished||Math.abs(q.x-p.x)>=carWidth-.00001)continue
+   if(dest>q.d-carLength){dest=q.d-carLength;obstacle=q}
+  }
+  if(obstacle){impact(p,obstacle);p.v=Math.min(p.v,obstacle.v)}
+  p.d=Math.max(old,dest)
   while(p.lap<track.items.length&&track.items[p.lap].d<=p.d){
    const it=track.items[p.lap++]
    if(Math.abs(it.x-p.x)>.19)continue
@@ -92,7 +138,10 @@ export function step(track,players,frame){
    if(it.kind==='boost'){const old=p.energy;p.energy=Math.min(100,p.energy+38);event(p,'boost',Math.round(p.energy-old))}
    if(it.kind==='gift'){p.coins++;event(p,'gift',1)}
   }
-  if(p.d>=track.length)p.finished=(frame+(track.length-old)/(p.d-old))*tick
+  if(p.d>=track.length){
+   p.finished=(frame+(track.length-old)/(p.d-old))*tick
+   p.d=track.length
+  }
  }
 }
 export function clock(s){

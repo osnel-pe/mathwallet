@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState,useLayoutEffect} from 'react'
-import {ArrowLeft,ArrowRight,ChevronLeft,ChevronRight,Check,Flag,Globe2,Users,CarFront,Play,MessageCircle,Send,Timer,Volume2,VolumeX,X,Zap,ShieldCheck,Trophy,RotateCcw,Radio,MapPin} from 'lucide-react'
-import {cars,tracks,clock,rank,makeTrack,clamp} from './world.js'
+import {ArrowLeft,ArrowRight,ChevronLeft,ChevronRight,Check,Flag,Globe2,Users,CarFront,Play,MessageCircle,Send,Timer,Volume2,VolumeX,X,Zap,ShieldCheck,Trophy,RotateCcw,Radio,MapPin,Minus,Plus} from 'lucide-react'
+import {cars,tracks,clock,rank,makeTrack,clamp,maxGrid,minSoloBots} from './world.js'
 import {renderer,carSprite,landscape,pilot} from './paint.js'
 import {faces} from './league.js'
 import {online} from './connect.js'
@@ -66,7 +66,7 @@ function Chat({send,messages}){
   </form>
  </div>
 }
-function Road({race,player,packet,send,messages,quit}){
+function Road({race,player,packet,send,messages,quit,finish}){
  const screen=useRef(null),ctrl=useRef(0),[hud,set]=useState({place:1,energy:46,coins:0,v:0,delay:5,progress:0,time:0})
  const [chat,toggle]=useState(false),[sound,volume]=useState(false)
  const [notice,show]=useState(null)
@@ -75,9 +75,9 @@ function Road({race,player,packet,send,messages,quit}){
  useEffect(()=>{engine.current?.update(hud)},[hud])
  useEffect(()=>{
   if(!hud.eventId)return
-  const name={gift:'+1 Mc',boost:hud.delta?'+'+hud.delta+' de energía':'Energía completa',pad:'¡Impulso!',block:'¡Impacto! · Frena',turbo:'¡Turbo!'}[hud.effect]
+  const name={gift:'+1 Mc',boost:hud.delta?'+'+hud.delta+' de energía':'Energía completa',pad:'¡Impulso!',block:'¡Impacto! · Frena',turbo:'¡Turbo!',bump:'Choque · Pierdes velocidad',push:'¡Empujón!'}[hud.effect]
   show({name,kind:hud.effect,id:hud.eventId})
-  if(navigator.vibrate&&navigator.userActivation?.hasBeenActive)navigator.vibrate(hud.effect==='block'?[35,30,45]:18)
+  if(navigator.vibrate&&navigator.userActivation?.hasBeenActive)navigator.vibrate(['block','bump'].includes(hud.effect)?[35,30,45]:18)
   const timer=setTimeout(()=>show(null),950)
   return ()=>clearTimeout(timer)
  },[hud.eventId])
@@ -86,8 +86,11 @@ function Road({race,player,packet,send,messages,quit}){
   else engine.current=motor()
   volume(!!engine.current)
  }
- const track=tracks[race.track]
+ const track=tracks[race.track],multiplayer=race.players.some(p=>!p.bot&&p.id!==player.id)
+ const final=useRef(null)
+ final.current=finish
  const control=(b,on)=>{
+  if(final.current)return
   const value=on?ctrl.current|b:ctrl.current&~b
   if(value!==ctrl.current){ctrl.current=value;send({type:'input',value})}
  }
@@ -101,7 +104,7 @@ function Road({race,player,packet,send,messages,quit}){
  useEffect(()=>{
   const players=race.players.map(x=>({...x})),me=players.find(x=>x.id===player.id)
   const view=renderer(screen.current,makeTrack(race.track),players)
-  let id,last=0,frame=-1
+  let id,last=0,frame=-1,finishAt=null
   const buffer=timeline(players,115)
   function draw(t){
    const data=packet.current
@@ -110,7 +113,12 @@ function Road({race,player,packet,send,messages,quit}){
    }
    const delay=(race.start-performance.now())/1000
    const time=buffer.read(t)
-   view.road(me,players,t/1000,delay)
+   const result=final.current
+   if(result?.seconds&&finishAt===null)finishAt=t
+   const elapsed=finishAt===null?0:(t-finishAt)/1000
+   const end=elapsed>0?clamp((elapsed-.14)/1.45,0,1):0
+   const focus=result?.seconds&&elapsed>.14?{...me,d:track.length+24*(1-(1-end)**2),v:0,boost:0,hit:0,turn:0}:me
+   view.road(focus,players,t/1000,delay,end)
    if(t-last>65){
     last=t;set({place:rank(players).indexOf(me)+1,energy:Math.floor(me.energy),coins:me.coins,v:Math.floor(me.v*3.6),delay,progress:clamp(me.d/track.length,0,1),time,hit:me.hit,boost:me.boost,eventId:me.eventId,effect:me.effect,delta:me.delta})
    }
@@ -123,25 +131,42 @@ function Road({race,player,packet,send,messages,quit}){
  return <div className="mk-road">
   <canvas ref={screen} aria-label="Carrera en curso"/>
   <div className="mk-hud">
-   <div className="mk-pos"><div className="mk-driver"><Art avatar={player.avatar}/></div><b>{hud.place}º</b><span>/ 20</span></div>
-   <div className="mk-meter"><span><em>{track.country}</em><strong>{clock(hud.time)}</strong></span><div><i style={{width:hud.progress*100+'%'}}/></div></div>
+   <div className="mk-pos"><div className="mk-driver"><Art avatar={player.avatar}/></div><b>{finish?.place||hud.place}º</b><span>/ {race.players.length}</span></div>
+   <div className="mk-meter"><span><em>{finish?'Meta':hud.progress>.94?Math.ceil(track.length*(1-hud.progress))+' m':track.country}</em><strong>{clock(finish?.seconds||hud.time)}</strong></span><div><i style={{width:hud.progress*100+'%'}}/></div></div>
    <div className="mk-coin">◆ {20+hud.coins} Mc</div>
-   <button onClick={quit} aria-label="Abandonar"><X/></button>
+   {!finish&&<button onClick={quit} aria-label="Abandonar"><X/></button>}
   </div>
-  {notice&&<div role="status" className={'mk-pickup mk-'+notice.kind} key={notice.id}>{notice.name}</div>}
+  {finish&&<div className="mk-finish" role="status"><Flag/><b>¡Meta!</b><span>{finish.place}º de {finish.total} · {clock(finish.seconds)}</span></div>}
+  {!finish&&notice&&<div role="status"  className={'mk-pickup mk-'+notice.kind} key={notice.id}>{notice.name}</div>}
   {hud.delay>0&&<div className="mk-count">{hud.delay>3.8?track.country:hud.delay>3?cars[player.car].name:Math.ceil(hud.delay)}</div>}
-  {hud.delay<=0&&hud.time<.75&&<div className="mk-count">¡YA!</div>}
-  <div className="mk-speed"><button onClick={audio} aria-label={sound?"Silenciar":"Activar sonido"}>{sound?<Volume2/>:<VolumeX/>}</button><span>{hud.v} km/h</span>{hud.hit>0?'¡Impacto!':hud.boost>0?'¡Turbo!':''}</div>
-  <div className="mk-talk"><button onClick={()=>toggle(!chat)} aria-label="Chat">{chat?<X/>:<MessageCircle/>}</button>{chat?<Chat send={send} messages={messages}/>:messages.slice(-1).map((m,i)=><span key={i}>{m.name}: {m.text}</span>)}</div>
+  {!finish&&hud.delay<=0&&hud.time<.75&&<div className="mk-count">¡YA!</div>}
+  {!finish&&<><div className="mk-speed"><button onClick={audio} aria-label={sound?"Silenciar":"Activar sonido"}>{sound?<Volume2/>:<VolumeX/>}</button><span>{hud.v} km/h</span>{hud.hit>0?'¡Impacto!':hud.boost>0?'¡Turbo!':''}</div>
+  {multiplayer&&<div className="mk-talk"><button onClick={()=>toggle(!chat)} aria-label="Chat">{chat?<X/>:<MessageCircle/>}</button>{chat?<Chat send={send} messages={messages}/>:messages.slice(-1).map((m,i)=><span key={i}>{m.name}: {m.text}</span>)}</div>}
   <div className="mk-controls">
    <button {...touch(1)} aria-label="Izquierda"><ChevronLeft/></button>
    <button {...touch(2)} aria-label="Derecha"><ChevronRight/></button>
    <button {...touch(8)} aria-label="Frenar">Freno</button>
    <button className="mk-turbo" {...touch(4)} aria-label="Turbo"><Zap/> {hud.energy>=28?'Turbo':hud.energy+'%'}<i style={{width:hud.energy+'%'}}/></button>
-  </div>
+  </div></>}
  </div>
 }
-function Lobby({state,scope,choose,join,create,close}){
+function GridPicker({solo=false,bots,set,humans=solo?1:3}){
+ const min=solo?minSoloBots:0,max=maxGrid-Math.max(solo?1:3,humans)
+ return <section className="mk-grid-picker">
+  <div className="mk-row"><strong>Rivales virtuales</strong><small>{min}–{max} bots</small></div>
+  {!solo&&<div className="mk-tabs">
+   <button type="button" aria-pressed={!bots} onClick={()=>set(0)}>Sin bots</button>
+   <button type="button" aria-pressed={bots>0} disabled={!max} onClick={()=>set(Math.min(max,bots||5))}>Con bots</button>
+  </div>}
+  {(solo||bots>0)&&<div className="mk-slider">
+   <button aria-label="Quitar un bot" disabled={bots<=min} onClick={()=>set(bots-1)}><Minus/></button>
+   <input type="range" min={min} max={max} value={bots} aria-label="Cantidad de bots" onChange={e=>set(Number(e.target.value))}/>
+   <button aria-label="Añadir un bot" disabled={bots>=max} onClick={()=>set(bots+1)}><Plus/></button>
+  </div>}
+  <div className="mk-grid-total" aria-live="polite"><b>{bots} {bots===1?'bot':'bots'}</b><span>{solo?1+bots+' coches en pista':maxGrid-bots+' plazas para alumnos'}</span></div>
+ </section>
+}
+function Lobby({state,scope,choose,join,create,close,setBots}){
  const peers=state.online.filter(p=>p.id!==state.me.id&&(scope==='grade'||state.me.group===p.group))
  const rooms=state.rooms.filter(r=>scope==='grade'||r.scope==='group')
  return <div className="mk-panel">
@@ -152,15 +177,16 @@ function Lobby({state,scope,choose,join,create,close}){
   <div className="mk-people">{peers.map(p=><span key={p.id}><Art avatar={p.avatar}/>{p.name} · {p.group}</span>)}</div>
   {!peers.length&&<p>Cuando tus compañeros entren a MathyKart, aparecerán aquí.</p>}
   {rooms.length>0&&<h3>Salas para unirse</h3>}
-  {rooms.map(r=><button className="mk-choice" key={r.id} onClick={()=>join(r.id)}><span><small>{r.host} · {r.count}/20 · {r.scope==='grade'?'Grado':'Salón'}</small><strong>{tracks[r.track].country} · {tracks[r.track].name}</strong></span><ArrowRight/></button>)}
+  {rooms.map(r=><button className="mk-choice" key={r.id} onClick={()=>join(r.id)}><span><small>{r.host} · {r.count}/{maxGrid-r.bots} alumnos · {r.bots} bots · {r.scope==='grade'?'Grado':'Salón'}</small><strong>{tracks[r.track].country} · {tracks[r.track].name}</strong></span><ArrowRight/></button>)}
+  <GridPicker bots={state.groupBots} set={setBots}/>
   <button className="mk-go" onClick={create}>Crear sala · {tracks[state.track].country}<Users/></button>
  </div>
 }
 export default function MathyKart({student,onBack}){
  const [loaded,loadedArt]=useState(false)
  useEffect(()=>{let active=true;ready.then(()=>{if(active)loadedArt(true)});return ()=>{active=false}},[])
- const [state,update]=useState({me:null,online:[],rooms:[],room:null,used:0,track:0,car:0,view:available?'connecting':'setup',scope:'group',messages:[]})
- const socket=useRef(null),frame=useRef(null)
+ const [state,update]=useState({me:null,online:[],rooms:[],room:null,used:0,track:0,car:0,soloBots:9,groupBots:0,finish:null,view:available?'connecting':'setup',scope:'group',messages:[]})
+ const socket=useRef(null),frame=useRef(null),arrival=useRef(null)
  const [err,error]=useState(''),[load,refresh]=useState(0)
  const patch=data=>update(s=>({...s,...data}))
  const send=React.useCallback(a=>{error('');socket.current?.send(a)},[])
@@ -173,16 +199,31 @@ export default function MathyKart({student,onBack}){
    if(m.type==='reconnecting')patch({recovering:true})
    if(m.type==='frame'){frame.current=m;return}
    if(m.type==='error'){error(m.message);return}
-   if(m.type==='lost'){error(e=>e||(m.initial?'El servidor tardó demasiado en responder. Revisa tu conexión y vuelve a intentarlo.':'Se cerró la conexión. Vuelve a entrar para revisar tu avance.'));patch({view:'lost',recovering:false,warming:false});return}
-   if(m.type==='status')patch({me:m.me,used:m.used,grade:m.grade,view:'home'})
+   if(m.type==='lost'){clearTimeout(arrival.current?.timer);arrival.current=null;error(e=>e||(m.initial?'El servidor tardó demasiado en responder. Revisa tu conexión y vuelve a intentarlo.':'Se cerró la conexión. Vuelve a entrar para revisar tu avance.'));patch({view:'lost',recovering:false,warming:false});return}
+   if(m.type==='status')patch({me:m.me,used:m.used,grade:m.grade,view:'home',finish:null})
    if(m.type==='lobby')patch({online:m.online,rooms:m.rooms,room:m.room})
    if(m.type==='gate')patch({view:'gate',q:m.q,tip:'',track:m.track})
    if(m.type==='retry')patch({tip:'Revisa tu respuesta. '+m.tip})
    if(m.type==='ready')patch({view:'ready'})
-   if(m.type==='start'){frame.current=null;error('');patch({view:'road',race:{...m,start:performance.now()+m.delay},messages:[]})}
+   if(m.type==='start'){clearTimeout(arrival.current?.timer);arrival.current=null;frame.current=null;error('');patch({view:'road',finish:null,race:{...m,start:performance.now()+m.delay},messages:[]})}
    if(m.type==='chat')update(s=>({...s,messages:[...s.messages.slice(-4),m]}))
-   if(m.type==='finish')patch({view:'waiting',result:m})
-   if(m.type==='result'){error('');patch({view:'result',result:m})}
+   if(m.type==='finish'){
+    if(!m.seconds||!frame.current){patch({view:'waiting',result:m});return}
+    // El abono sigue en el servidor, independientemente de la animación.
+    const scene={id:m.id,receipt:null}
+    arrival.current=scene
+    patch({finish:m,result:m})
+    scene.timer=setTimeout(()=>{
+     if(cancelled||arrival.current!==scene)return
+     arrival.current=null
+     patch({view:scene.receipt?'result':'waiting',finish:null,result:scene.receipt||m})
+    },2050)
+   }
+   if(m.type==='result'){
+    error('')
+    if(arrival.current?.id===m.id)arrival.current.receipt=m
+    else patch({view:'result',result:m,finish:null})
+   }
   }
   function connect(){
    if(!available){patch({view:'setup'});return}
@@ -194,19 +235,19 @@ export default function MathyKart({student,onBack}){
    socket.current=online(url,student,receive)
   }
   connect()
-  return ()=>{cancelled=true;socket.current?.close();socket.current=null}
+  return ()=>{cancelled=true;clearTimeout(arrival.current?.timer);arrival.current=null;socket.current?.close();socket.current=null}
  },[student.id,load])
  const {view,car,track,me,used,room,grade,scope,result}=state
  const avatar=me?.avatar
  const back=()=>{if(room)send({type:'leave'});patch({view:'home',tip:''});error('')}
- const create=solo=>send({type:'create',car,track,scope,solo})
+ const create=solo=>send({type:'create',car,track,scope,solo,bots:solo?state.soloBots:state.groupBots})
  const quit=()=>{if(confirm('¿Abandonar? Se conserva la pregunta y las monedas recogidas, sin bono de puesto.'))onBack?.()}
- const close=()=>{if(view==='road')quit();else if(['lost','setup','connecting','home','waiting'].includes(view))onBack?.();else back()}
+ const close=()=>{if(view==='road'&&!state.finish)quit();else if(['lost','setup','connecting','home','waiting'].includes(view))onBack?.();else back()}
  const change=(key,value)=>patch({[key]:value})
  const panel=view==='track'||view==='car'
  if(!loaded&&!['connecting','lost','setup'].includes(view))return <main className="mk-shell mk-loading"><p>Preparando la pista…</p></main>
  return <main className="mk-shell">
- {view==='road'?<Road race={state.race} player={me} packet={frame} send={send} messages={state.messages} quit={quit}/>:<>
+ {view==='road'?<Road race={state.race} player={me} packet={frame} send={send} messages={state.messages} quit={quit} finish={state.finish}/>:<>
  <div className="mk-bg"/>
  <header>
   <button aria-label="Volver" onClick={close}><ArrowLeft/></button>
@@ -226,7 +267,7 @@ export default function MathyKart({student,onBack}){
    <button className="mk-choice" onClick={()=>change('view','car')}><div className="mk-thumb"><Art car={car} avatar={avatar}/></div><span><small>Mi coche · {pad(car+1)}/15</small><strong>{cars[car].name}</strong></span><ChevronRight/></button>
    </div>
    <div className="mk-actions">
-    <button className="mk-go" disabled={!me||used>=50} onClick={()=>create(true)}><Play fill="currentColor"/>{used>=50?'Límite alcanzado':'Correr en solitario'}</button>
+    <button className="mk-go" disabled={!me||used>=50} onClick={()=>change('view','solo')}><Play fill="currentColor"/>{used>=50?'Límite alcanzado':'Correr en solitario'}</button>
     <button className="mk-party" disabled={!me||used>=50} onClick={()=>change('view','lobby')}><Users/>Jugar en grupo</button>
    </div>
    <small>Grupo: mínimo 3 alumnos. Todos deben acertar.</small>
@@ -241,19 +282,26 @@ export default function MathyKart({student,onBack}){
    <small>Mantén esta pantalla abierta. No necesitas volver a tocar «Correr».</small>
   </div>}
   {panel&&<Garage selection={view} set={{car,track,update:change}} close={back} me={{...me,avatar}}/>}
-  {view==='lobby'&&<Lobby state={state} scope={scope} choose={x=>change('scope',x)} join={id=>send({type:'join',id,car})} create={()=>create(false)} close={back}/>}
+  {view==='solo'&&<div className="mk-panel mk-solo">
+   <div className="mk-row"><h2>Correr en solitario</h2><button aria-label="Cerrar" onClick={back}><X/></button></div>
+   <div className="mk-grid-preview"><Art track={track}/><span><small>{tracks[track].country}</small><b>{tracks[track].name}</b></span></div>
+   <GridPicker solo bots={state.soloBots} set={n=>change('soloBots',n)}/>
+   <button className="mk-go" onClick={()=>create(true)}>Responder y correr <ArrowRight/></button>
+  </div>}
+  {view==='lobby'&&<Lobby setBots={n=>change('groupBots',n)} state={state} scope={scope} choose={x=>change('scope',x)} join={id=>send({type:'join',id,car})} create={()=>create(false)} close={back}/>}
   {view==='gate'&&<div className="mk-panel"><Prompt q={state.q} send={send} tip={state.tip}/><button onClick={back}>Salir de la sala</button></div>}
   {view==='ready'&&<div className="mk-panel mk-roster">
     <h2>{tracks[track].name}</h2>
     <p>{room?.solo?'Preparando la salida…':(room?.ready.length||0)+' de '+(room?.players.length||1)+' listos · Mínimo 3 alumnos'}</p>
     <p>+20 Mc al iniciar. {room?.solo?'':'Todos deben acertar antes de arrancar.'}</p>
+    {room&&!room.solo&&(room.owner===me?.id?<GridPicker humans={room.players.length} bots={room.bots} set={bots=>send({type:'bots',bots})}/>:<p>{room.bots} bots · {room.players.length+room.bots} coches en pista</p>)}
     {room?.players.map(p=><div key={p.id} className="mk-row"><b>{p.name}</b><span>{room.ready.includes(p.id)?'Listo':'Resolviendo…'}</span></div>)}
     {room?.owner===me?.id?<button className="mk-go" disabled={room.starting||(!room.solo&&room.players.length<3)||room.ready.length!==room.players.length} onClick={()=>send({type:'start'})}>{room?.solo?'Iniciar carrera':room?.players.length===2?'Falta 1 alumno':room?.players.length<3?'Faltan '+(3-room.players.length)+' alumnos':'Empezar carrera'} <Flag/></button>:<p>Esperando a quien creó la sala…</p>}
     <button disabled={room?.starting} onClick={back}>Salir de la sala</button>
   </div>}
   {view==='waiting'&&<div className="mk-panel"><h2>Registrando tu carrera…</h2><p>El servidor confirmará tu premio automáticamente.</p><button onClick={()=>send({type:'retryPayment'})}>Reintentar</button></div>}
   {view==='result'&&<div className="mk-panel mk-result">
-    <Trophy size={52}/><h2>{result.seconds?result.place+'º de 20':'Tiempo agotado'}</h2>
+    <Trophy size={52}/><h2>{result.seconds?result.place+'º de '+result.total:'Tiempo agotado'}</h2>
     <p>{tracks[result.track].country} · {result.seconds?clock(result.seconds):'2:00'}</p>
     <strong>+{result.amount} Mc</strong>
     <div className="mk-row">Pregunta inicial <b>+20 Mc</b></div>

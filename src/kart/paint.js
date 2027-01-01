@@ -1,3 +1,4 @@
+import {gantry,board,finishBurst} from './finish.js'
 import {scenery,chassis,artworkReady} from './art.js'
 import {paint} from '../atelier/retrato'
 import {lookOf} from '../atelier/catalogo'
@@ -217,7 +218,15 @@ function pickup(kind){
 export function renderer(screen,track,players){
  const c=screen.getContext('2d',{alpha:false}),sky=landscape(track)
  const sprites=players.map(p=>carSprite(p.car,p.avatar,false))
+ const gates=[gantry(true),gantry()]
+ const roadside=canvas(512,512),edge=roadside.getContext('2d')
+ const edgeNoise=random(150)
+ for(let i=0;i<9000;i++)box(edge,edgeNoise()*512,edgeNoise()*512,2+edgeNoise()*6,1,i%2?'#ffffff10':'#00203910')
+ const verge=c.createPattern(roadside,'repeat')
+ const signs=[50,100,150].map(board)
+ const contacts=new Map()
  const labels=players.map(p=>{
+  if(p.bot)return null
   const a=canvas(330,54),g=a.getContext('2d')
   g.font='bold 23px Arial';g.textAlign='center'
   const name=p.name.slice(0,23),len=Math.min(322,g.measureText(name).width+39)
@@ -240,21 +249,21 @@ export function renderer(screen,track,players){
   if(!W||!H)return
   if(w===W&&h===H)return
   w=W;h=H
-  const d=Math.min(window.devicePixelRatio||1,3840/w,2160/h,Math.sqrt((W<820?1850000:5500000)/(w*h)))
+  const d=Math.min(window.devicePixelRatio||1,3840/w,2160/h,Math.sqrt((W<820?2400000:6200000)/(w*h)))
   screen.width=w*d;screen.height=h*d;c.setTransform(d,0,0,d,0,0)
  }
  const observer=new ResizeObserver(size);observer.observe(screen);size()
- function road(me,others,time,intro){
+ function road(me,others,time,intro,end=0){
   if(!w||!h)return
   const portrait=w<h
   const shot=intro>4.25?2:intro>3.18?1:0
   const horizon=h*(portrait?.364:.368)
-  const depth=shot===2?23:shot===1?9.3:13
+  const depth=shot===2?23:shot===1?9.3:13+end*14
   const focus=me.d-depth
-  const side=shot===2?.42:shot===1?-.66:me.x*.74
+  const side=shot===2?.42:shot===1?-.66:me.x*.74*(1-end*.6)
   const base=h*(portrait?.75:.81)
-  const pitch=(base-horizon)*13
-  const rw=(portrait?w*.54:Math.min(w*.42,h*.75))*13
+  const pitch=(base-horizon)*(13+end*7)
+  const rw=(portrait?w*.54:Math.min(w*.42,h*.75))*(13+end*6)
   const pan=clamp(curve(track,me.d)*.32+Math.sin(me.d/479)*.18,-.45,.45)
   const mist=dark?'#816dff':'#d1f8ff'
   const crop=portrait?1140:1810
@@ -289,6 +298,7 @@ export function renderer(screen,track,players){
  }
  for(let d=Math.ceil((focus+4)/26)*26;d<focus+view*2-3;d+=26){
   const n=Math.floor(d/26)
+  if(Math.abs(d-track.length)<24)continue
   if(d<15)continue
   add(d,p=>{
    for(let k of [-1,1]){
@@ -308,17 +318,29 @@ export function renderer(screen,track,players){
   })
  }
  for(const d of [28,track.length])add(d,p=>{
-  let s=p.half
-  c.save();c.globalAlpha=clamp((p.z-depth-1)/12,0,1)
-  for(let k of [-1,1]){
-   box(c,p.mid+k*s*1.07-s*.07,p.y-s*.8,s*.14,s*.8,ink)
-   box(c,p.mid+k*s*1.07-s*.025,p.y-s*.8,s*.05,s*.8,cyan)
+  const s=p.half
+  c.save()
+  // El arco se dibuja a escala del circuito, no desaparece al acercarse.
+  // Solo se recorta el travesaño cuando pasa sobre la cámara.
+  const start=d===28
+  const gate=gates[start?0:1],width=2.37*s,height=width*702/1536
+  const left=p.mid-width*.5
+  // El piloto pasa por debajo del panel, con la cámara a ras de pista.
+  const near=clamp((28-p.z)/18,0,1)
+  const top=p.y-height-near*near*(portrait?1.4:1.05)*s
+  const head=height*242/702
+  for(const sx of [0,1280]){
+   c.drawImage(gate,sx,242,256,460,left+width*sx/1536,top+head,width/6,p.y-top-head)
   }
-  box(c,p.mid-s*1.14,p.y-s*.93,2.28*s,s*.3,ink)
-  for(let j=0;j<16;j++)for(let l=0;l<2;l++)if((l+j)%2)box(c,p.mid-s*1.12+j*.14*s,p.y-s*.93+l*s*.07,s*.14,s*.07,white)
-  c.fillStyle=white;c.font='italic 1000 '+Math.max(1,s*.133)+'px Arial';c.textAlign='center'
-  c.fillText(d===28?'MATHYKART':'META',p.mid,p.y-.65*s)
+  c.drawImage(gate,0,0,1536,242,left,top,width,head)
   c.restore()
+ })
+ for(let i=0;i<3;i++)add(track.length-(i+1)*50,p=>{
+  for(const side of [-1,1]){
+   const s=p.half,x=p.mid+side*s*1.25
+   box(c,x-.017*s,p.y-s*.51,.034*s,.5*s,ink)
+   image(signs[i],x,p.y-s*.35,s*.38,s*.222)
+  }
  })
  for(const it of track.items){
   if(it.d<me.d-1||it.d>focus+view*2)continue
@@ -341,11 +363,11 @@ export function renderer(screen,track,players){
  const tags=[]
  let local
  for(const p of others){
-  if(p.quit||p.finished)continue
-  add(p.d,q=>{
+  const own=p.id===me.id
+  if(p.quit||(p.finished&&!own)||(!own&&end>0))continue
+  add(own?me.d:p.d,q=>{
    const x=q.mid+q.half*p.x,s=q.half*.45,y=q.y
    if(x<-s||x>w+s||y>h+s*.65)return
-   const own=p.id===me.id
    if(own)local={x,y,s}
    c.save();c.translate(x,y)
    circle(c,0,-s*.036,s*.48,'#091630b2',s*.085)
@@ -360,7 +382,21 @@ export function renderer(screen,track,players){
    c.rotate(-p.turn*.036)
    image(sprites[p.slot],0,0,s,s*.84)
    c.restore()
-   if(s>14)tags.push({p,x,y:y-s*.86,s,own})
+   if(!p.bot&&s>14&&(!end||own))tags.push({p,x,y:y-s*.86,s,own})
+   const hit=contacts.get(p.id)
+   if(p.effect==='bump'||p.effect==='push'){
+    if(!hit||hit.id!==p.eventId)contacts.set(p.id,{id:p.eventId,at:time})
+    const age=(time-contacts.get(p.id).at)*3.6
+    if(age<1){
+     c.save();c.globalAlpha=1-age;c.translate(x,y-s*.28)
+     for(let k=0;k<14;k++){
+      const len=s*(.25+age*(.44+.03*k))
+      c.rotate(2.39)
+      poly(c,k%2?'#fff7be':'#ff892b',len,-1,len+s*.13,0,len,2)
+     }
+     c.restore()
+    }
+   }
   })
  }
  for(let i=pieces.length-2;i>=0;i--){
@@ -370,11 +406,18 @@ export function renderer(screen,track,players){
   }
   const stripe=Math.floor(a.d/6)%2===0
   strip(-20,20,ground)
+  strip(-20,20,verge)
   if(stripe)strip(-20,20,light+'0e')
   strip(-1,1,stripe?'#48536b':'#434e65')
-  strip(-.91,.91,dark?'#252045':'#384359')
+  strip(-.91,.91,dark?'#292646':'#384359')
+  strip(-.88,.88,stripe?'#ffffff04':'#0a132504')
+  strip(-.11,.11,'#ffffff06')
   strip(-.91,.91,texture)
   strip(-.87,-.68,'#0a0e2321');strip(.68,.87,'#0a0e2321')
+  for(const k of [-1,1]){
+   strip(k*.58,k*.625,'#080d171a');strip(k*.645,k*.655,'#0c0f201a')
+   strip(k*.785,k*.8,'#ffffff26')
+  }
   for(let k of [-1,1]){
    strip(k*.9,k*.915,white);strip(k*.915,k*1.01,stripe?'#f04546':white)
    strip(k*1.01,k*1.09,ink)
@@ -383,8 +426,26 @@ export function renderer(screen,track,players){
    if(stripe)strip(k*1.04,k*1.12,'#11fffa66',.129)
    strip(k*.825,k*.835,'#91ecfb88')
    if(Math.floor(a.d/6)%2===0)strip(k*.37,k*.38,'#f5f9ff62')
+   if(a.d>track.length-150&&a.d<track.length+50){
+    strip(k*.91,k*.934,'#ffdb62')
+    strip(k*.945,k*.977,stripe?'#fdfcff':'#18263b')
+   }
   }
-  if(Math.abs(a.d-track.length)<4||Math.abs(a.d-26)<4)for(let j=0;j<18;j++)if((j+Math.floor(a.d/2))%2===0)strip(-.9+j*.1,-.8+j*.1,white)
+  // La franja se proyecta desde la distancia exacta de llegada, no desde
+  // el múltiplo de dos más próximo. Cada baldosa conserva su posición.
+  for(const line of [28,track.length]){
+   if(a.d>line+.8||b.d<line-2.8)continue
+   for(let row=0;row<4;row++){
+    const lo=Math.max(a.d,line-2.8+row*.9),hi=Math.min(b.d,line-1.9+row*.9)
+    if(lo>=hi)continue
+    const near=proj(lo),far=proj(hi)
+    if(!near||!far)continue
+    for(let j=0;j<18;j++){
+     const x=j*.1-.9,u=x+.1
+     poly(c,(j+row)%2?white:'#081222',near.mid+near.half*x,near.y,near.mid+near.half*u,near.y,far.mid+far.half*u,far.y,far.mid+far.half*x,far.y)
+    }
+   }
+  }
   if(i<40&&Math.floor(a.d/2)%3===0)strip(-.9,.9,'#0c193508')
   if(objects.has(i+2)){
    for(const e of objects.get(i+2).sort((a,b)=>b.p.z-a.p.z))e.cb(e.p)
@@ -392,12 +453,11 @@ export function renderer(screen,track,players){
   if(i>24)box(c,0,z,w,y-z+1,mist+'19')
  }
  const rects=[]
- for(const tag of tags.sort((a,b)=>Number(b.own)-Number(a.own)||Number(a.p.bot)-Number(b.p.bot)||b.s-a.s)){
+ for(const tag of tags.sort((a,b)=>Number(b.own)-Number(a.own)||b.s-a.s)){
   const {p,x,y,s,own}=tag
   const label=labels[p.slot],size=own?15:clamp(s*.18,9,13)
   const width=Math.min(w*.45,label.len*size/23),height=2.25*size
   let px=clamp(x,width/2+4,w-width/2-4),py=y-5
-  if(!own&&s<27&&p.bot)continue
   if(py<h*.24||py>h*.91)continue
   for(let j=0;j<3&&rects.some(a=>Math.abs(a.x-px)<(a.w+width)*.5+5&&Math.abs(a.y-py)<height);j++)py-=height
   if(py<h*.235||y-py>height*2.5)continue
@@ -413,7 +473,7 @@ export function renderer(screen,track,players){
  }
  if(local&&fx&&time-fx.at<.85){
   const a=(time-fx.at)/.85,{x,y,s}=local
-  const col=fx.kind==='gift'?'#ffda43':fx.kind==='block'?'#ff5a39':cyan
+  const col=fx.kind==='gift'?'#ffda43':['block','bump'].includes(fx.kind)?'#ff5a39':cyan
   c.save();c.globalAlpha=1-a
   const halo=c.createRadialGradient(x,y-s*.35,0,x,y-s*.35,s*1.4)
   halo.addColorStop(0,col+'66');halo.addColorStop(1,col+'00')
@@ -437,6 +497,7 @@ export function renderer(screen,track,players){
   }
   c.restore()
  }
+ if(end>0)finishBurst(c,w,h,end)
  }
  return {road,dispose:()=>observer.disconnect()}
 }

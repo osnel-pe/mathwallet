@@ -1,0 +1,49 @@
+MathyKart · Metas, colisiones y parrillas a elección
+Parche para la instalación de MathWallet con acceso directo, Render y Vercel.
+No hay cambios en Supabase, claves, configuración de Render o variables de Vercel.
+No es un proyecto nuevo. No se requiere el ZIP de Oracle.
+
+1. Espera a que terminen las carreras. Un despliegue del servidor puede cortar las
+salas en curso. Guarda una copia de tu proyecto antes de reemplazar archivos.
+Descomprime el ZIP en una carpeta aparte. Combina sus carpetas src y kart-server
+con las de ~/mathwallet, conservando todo el resto. Si tienes cambios propios,
+compara antes de sustituir. No borres carpetas ni cambies package.json.
+
+2. Desde la terminal de tu Chromebook:
+cd ~/mathwallet
+npm run build
+npm test --prefix kart-server
+
+Si las pruebas pasan, sube los nueve archivos juntos. La simulación de coches
+y la validación de bots se ejecutan en Render; el garaje y la pista, en Vercel.
+git add src/kart/MathyKart.jsx src/kart/connect.js src/kart/finish.js src/kart/kart.css src/kart/league.js src/kart/motor.js src/kart/paint.js src/kart/world.js kart-server/test.mjs
+git diff --cached --stat
+git commit -m "MathyKart: meta visible, colisiones y bots configurables"
+git push origin main
+
+3. Espera a que Render y Vercel publiquen el mismo commit. Si no se actualizan
+automáticamente, inicia el despliegue del commit nuevo en ambos paneles. No
+cambies las variables ya configuradas. Render debe seguir ejecutando
+npm start --prefix kart-server. Si hay un aviso de versión, espera a que se
+actualicen los dos servicios y recarga MathWallet. No uses un despliegue viejo.
+
+4. Comprueba la actualización sin gastar un intento:
+- Abre el perfil de alumno y ve a MathyKart > Correr en solitario. Debería
+  aparecer el selector de 9 a 19 bots. El valor inicial es 9. Volver al garaje
+  no gasta un intento.
+- Jugar en grupo > Sin bots o Con bots. El anfitrión elige antes de crear la
+  sala y puede ajustar la cantidad cuando está en la sala. La configuración
+  inicial es 0, y Con bots sugiere 5. Si eligen 17, hay sitio para 3 alumnos.
+  Cada bot ocupa una plaza de las 20. Se requieren 3 alumnos reales como mínimo.
+  Solo los alumnos responden la pregunta y reciben Mc. El puesto se calcula
+  contando todos los coches, igual que antes. No se cambian los premios.
+- Si el selector no aparece, abre MathWallet en una ventana de incógnito y
+  verifica la versión desplegada. El acceso directo sigue sin pedir credenciales.
+
+5. Prueba oficial: al iniciar se consume un intento y se acreditan los 20 Mc.
+Al llegar hay carteles de distancia, un arco y una línea de cuadros. El resultado
+se registra al cruzar, antes de la animación. Si se acaban los 120 segundos sin
+llegar, se sigue mostrando Tiempo agotado. Los bots no tienen nombres. Los coches
+se pueden adelantar por un lado; si se tocan, el choque modifica la velocidad.
+La resolución se adapta a la pantalla y no es 4K fijo. Render gratuito conserva
+su pausa por inactividad: esta actualización no modifica la política de alojamiento.

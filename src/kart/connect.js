@@ -65,8 +65,8 @@ export function online(url,user,receive){
     return lost()
    }
    if(m.type==='status'){
-    if(m.version!==3){
-     receive({type:'error',message:'El servidor de carreras necesita la versión 3.'})
+    if(m.version!==3||m.gridRules!==1){
+     receive({type:'error',message:'El servidor todavía no tiene la actualización de pistas y bots. Vuelve a intentar cuando termine el despliegue.'})
      return lost()
     }
     clearTimeout(timeout);started=true;deadline=0;delay=450

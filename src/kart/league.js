@@ -1,4 +1,4 @@
-import {grid,makeTrack,step,rank,tick,maxTicks,tracks,cars} from './world.js'
+import {grid,makeTrack,step,rank,tick,maxTicks,tracks,cars,maxGrid,minSoloBots} from './world.js'
 import {correct,prompt,question} from './questions.js'
 export const faces=['🏁','🔥','⚡','👏','🚀','😎','🤝','💪']
 export const fee=50,clockNow=()=>Date.now()
@@ -11,13 +11,13 @@ export const positionPrize=place=>Number.isInteger(place)&&place>=1&&place<=5?12
 export function league(wallet,now=clockNow){
  const people=new Map(),rooms=new Map(),races=new Set()
  const send=(p,type,data)=>p.send({type,...data})
- const status=p=>send(p,'status',{used:p.used,me:short(p),grade:p.grade,version:3,period:p.period})
+ const status=p=>send(p,'status',{used:p.used,me:short(p),grade:p.grade,version:3,gridRules:1,period:p.period})
  const list=()=>{
   for(const p of people.values()){
    if(p.race||p.pending)continue
    const online=Array.from(people.values()).filter(x=>x.grade===p.grade&&x.period===p.period&&!x.race&&!x.pending&&!x.offline)
-   const available=Array.from(rooms.values()).filter(r=>!r.solo&&r.owner.grade===p.grade&&r.owner.period===p.period&&(r.scope==='grade'||r.owner.group===p.group)&&!r.starting&&r.members.length<20)
-   send(p,'lobby',{online:online.map(short),rooms:available.map(r=>({id:r.id,track:r.track,host:r.owner.name,count:r.members.length,scope:r.scope})),room:p.room?{id:p.room.id,track:p.room.track,owner:p.room.owner.id,scope:p.room.scope,players:p.room.members.map(short),ready:p.room.members.filter(s=>s.ready&&!s.offline).map(s=>s.id),starting:p.room.starting,solo:p.room.solo}:null})
+   const available=Array.from(rooms.values()).filter(r=>!r.solo&&r.owner.grade===p.grade&&r.owner.period===p.period&&(r.scope==='grade'||r.owner.group===p.group)&&!r.starting&&r.members.length+r.bots<maxGrid)
+   send(p,'lobby',{online:online.map(short),rooms:available.map(r=>({id:r.id,track:r.track,host:r.owner.name,count:r.members.length,bots:r.bots,scope:r.scope})),room:p.room?{id:p.room.id,track:p.room.track,owner:p.room.owner.id,scope:p.room.scope,players:p.room.members.map(short),ready:p.room.members.filter(s=>s.ready&&!s.offline).map(s=>s.id),starting:p.room.starting,solo:p.room.solo,bots:p.room.bots}:null})
   }
  }
  const snapshot=r=>({frame:r.frame,players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false,x.eventId,x.effect,x.delta])})
@@ -78,6 +78,7 @@ export function league(wallet,now=clockNow){
  }
  async function start(r){
   demand(r.solo?r.members.length===1:r.members.length>=3,'Se necesitan al menos 3 alumnos para jugar en grupo.')
+  demand(r.members.length+r.bots<=maxGrid&&(!r.solo||r.bots>=minSoloBots),'Revisa la cantidad de bots.')
   demand(!r.starting&&r.members.every(s=>s.ready&&!s.offline),'Todos deben acertar su pregunta antes de arrancar.')
   r.starting=true
   const members=r.members.slice()
@@ -89,7 +90,7 @@ export function league(wallet,now=clockNow){
    const raceId=r.folio
    const seed=wallet.seed()
    await wallet.reserve(raceId,members,r.track,r.solo)
-   const race={id:raceId,track:makeTrack(r.track),players:grid(members.map(short),seed),start:now()+5500,frame:0,humans:members,chat:[]}
+   const race={id:raceId,track:makeTrack(r.track),players:grid(members.map(short),seed,r.bots),start:now()+5500,frame:0,humans:members,chat:[]}
    rooms.delete(r.id)
    for(const p of members){
     p.used++;p.room=null;p.q=null;p.ready=false
@@ -118,7 +119,7 @@ export function league(wallet,now=clockNow){
  function settle(p,r,s,place){
   if(p.race!==r)return
   const bonus=positionPrize(place)
-  const result={id:r.id,place,coins:s.coins,seconds:s.finished,track:r.track.id,bonus,amount:entryPrize+s.coins+bonus}
+  const result={id:r.id,total:r.players.length,place,coins:s.coins,seconds:s.finished,track:r.track.id,bonus,amount:entryPrize+s.coins+bonus}
   p.race=null;p.pending=result;p.retries=0;p.retryAt=0
   send(p,'finish',result)
   void finish(p)
@@ -154,15 +155,23 @@ export function league(wallet,now=clockNow){
     let r
     if(type==='create'){
      demand(tracks[a.track]&&Number.isInteger(a.track),'Elige una pista.')
-     r={id:wallet.uuid(),owner:p,track:a.track,scope:a.scope==='grade'?'grade':'group',members:[],solo:!!a.solo}
+     const solo=a.solo===true,bots=a.bots
+     demand(Number.isInteger(bots)&&bots>=(solo?minSoloBots:0)&&bots<=maxGrid-(solo?1:3),
+      bots===undefined?'Actualiza MathWallet para elegir la cantidad de bots.':solo?'Elige entre 9 y 19 bots.':'Elige entre 0 y 17 bots para dejar sitio a tres alumnos.')
+     r={id:wallet.uuid(),owner:p,track:a.track,scope:a.scope==='grade'?'grade':'group',members:[],solo,bots}
      rooms.set(r.id,r)
     }else{
      r=rooms.get(a.id)
-     demand(r&&!r.solo&&!r.starting&&r.members.length<20&&r.owner.grade===p.grade&&r.owner.period===p.period&&(r.scope==='grade'||r.owner.group===p.group),'Esa sala no está disponible.')
+     demand(r&&!r.solo&&!r.starting&&r.members.length+r.bots<maxGrid&&r.owner.grade===p.grade&&r.owner.period===p.period&&(r.scope==='grade'||r.owner.group===p.group),'Esa sala no está disponible.')
     }
     r.members.push(p);p.room=r;p.ready=false
     p.q=question(p.grade,wallet.seed(),p.used)
     send(p,'gate',{q:prompt(p.q),track:r.track});list()
+   }else if(type==='bots'){
+    const r=p.room
+    demand(r&&!r.solo&&r.owner===p,'Solo quien creó la sala puede ajustar los bots.')
+    demand(Number.isInteger(a.bots)&&a.bots>=0&&a.bots<=maxGrid-Math.max(3,r.members.length),'No hay espacio para tantos bots.')
+    r.bots=a.bots;list()
    }else if(type==='answer'){
     demand(p.room&&p.q,'Vuelve a elegir una sala.')
     if(!correct(p.q,a)){send(p,'retry',{tip:p.q.tip});return}
@@ -192,10 +201,9 @@ export function league(wallet,now=clockNow){
    for(const p of r.humans){
     if(p.race!==r)continue
     const s=r.players.find(x=>x.id===p.id)
-    if(!s.finished&&r.frame<maxTicks){
-     send(p,'frame',snapshot(r))
-     continue
-    }
+    // Entregar también el último fotograma antes de liquidar el premio.
+    send(p,'frame',snapshot(r))
+    if(!s.finished&&r.frame<maxTicks)continue
     settle(p,r,s,s.finished?final.indexOf(s)+1:null)
    }
    if(r.humans.every(p=>!p.race||p.race!==r)){races.delete(r);list()}
