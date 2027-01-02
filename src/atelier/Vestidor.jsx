@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {ArrowLeft,Check,Coins,RotateCcw,X,Shirt} from 'lucide-react'
+import {ArrowLeft,Check,Coins,RotateCcw,X,Shirt,Maximize2,Minimize2,Eye,Scissors,Palette,Diamond,Link2,ShoppingBag,ChevronRight} from 'lucide-react'
 import {groups,lookOf,modelOf,options,preset,basket} from './catalogo'
 import Avatar from './Avatar'
 import {atelier,getAvatar,rememberAvatar} from './api'
@@ -13,6 +13,7 @@ function folio(){
   return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-')
 }
 
+const icons={ropa:Shirt,pelo:Scissors,piel:Palette,ojos:Eye,cuello:Link2,aretes:Diamond}
 function Choice({item,model,look,owned,onPick,disabled}){
   const chosen=look[item.group]===item.id
   const ownedItem=owned.includes(item.key)
@@ -36,7 +37,7 @@ function Sheet({close,complete,items,balance,total,remaining,busy,error}){
   },[])
   return <dialog className="at-sheet" ref={dialog} onCancel={e=>{e.preventDefault();if(!busy)close()}}>
     <button className="at-close" aria-label="Cerrar" disabled={busy} onClick={close}><X size={20}/></button>
-      <Shirt size={29}/><h2>Confirmar compra</h2>
+      <ShoppingBag size={26}/><h2>Confirmar compra</h2>
       <div className="at-line">Saldo disponible<b>{balance} MC</b></div>
       {items.map(i=><div className="at-line" key={i.key}>{i.label}<b>{i.price} MC</b></div>)}
       <div className="at-line at-total">Total<b>{total} MC</b></div>
@@ -54,6 +55,7 @@ export default function Vestidor({student,onBack,onSave,api=atelier}){
   const [saved,setSaved]=useState(()=>initial?lookOf(model,initial.look):null)
   const [look,setLook]=useState(saved)
   const [wallet,setWallet]=useState(null)
+  const [focus,setFocus]=useState(false)
   const [tab,setTab]=useState('ropa')
   const [sheet,setSheet]=useState('')
   const [busy,setBusy]=useState(true)
@@ -106,7 +108,7 @@ export default function Vestidor({student,onBack,onSave,api=atelier}){
       if(!active.current){rememberAvatar(id,r);return}
       applyServerState(r)
       receipt.current=null
-      close();setNote(total?'Compra guardada · −'+total+' MC':'Avatar guardado')
+      close();setNote(total?'Compra guardada · -'+total+' MC':'Avatar guardado')
       onSave?.(r)
     })
   }
@@ -116,40 +118,52 @@ export default function Vestidor({student,onBack,onSave,api=atelier}){
     if(total)setSheet('buy')
     else commit()
   }
-  return <main className="app-shell at-page">
+  const selection=look&&options(model,tab).find(i=>i.id===look[tab])
+  const name=selection?.label
+  const tabsList=tabs.map(g=>{
+    const Icon=icons[g]
+    return <button key={g} type="button" disabled={busy} aria-pressed={g===tab}
+      onClick={()=>{setTab(g);content.current.scrollTop=0}}><Icon size={16}/>{groups[g]}</button>
+  })
+  return <main className={'app-shell at-page'+(focus?' at-expanded':'')}>
     <header>
       <button className="at-back" type="button" aria-label="Volver al perfil" onClick={onBack} disabled={busy}><ArrowLeft size={22}/></button>
-      <h1>Mi vestidor</h1>
+      <h1>Outfit <em>Sigma</em></h1>
       <span className="at-balance"><Coins size={17}/>{balance} MC</span>
     </header>
-    <div className="page-content at-content" ref={content}>
+    <div className="at-content">
       <div className="at-stage">
-        <div className="at-stage-title">Outfit <em>Sigma</em></div>
+        <div className="at-stage-title"><small>{groups[tab]}</small><strong>{name||'Mi avatar'}</strong></div>
         <div className="at-figure">{look?<Avatar large model={model} look={look}/>:<span className="at-loading" role="status">{busy?'Cargando avatar…':'Avatar no disponible'}</span>}</div>
+        <div className="at-tools">
+        <button className="at-zoom" type="button" aria-label={focus?'Volver al catálogo':'Ampliar avatar'} aria-pressed={focus} onClick={()=>setFocus(!focus)}>{focus?<Minimize2 size={19}/>:<Maximize2 size={19}/>}</button>
         <button className="at-reset" type="button" aria-label="Revertir cambios" onClick={()=>change(saved)} disabled={!dirty||busy||!wallet}><RotateCcw size={17}/></button>
+        </div>
         <div className="at-presets">
           <button type="button" disabled={busy||!wallet} onClick={()=>change(preset(model,'paris',look))}>Elegante</button>
           <button type="button" disabled={busy||!wallet} onClick={()=>change(preset(model,'urban',look))}>Urbano</button>
         </div>
       </div>
-      <div className="at-closet">
-        <nav aria-label="Categorías del vestidor">{tabs.map(g=>
-          <button key={g} type="button" disabled={busy} aria-pressed={g===tab} onClick={()=>{setTab(g);content.current.scrollTop=0}}>{groups[g]}</button>)}</nav>
+      <div className="at-closet" hidden={focus}>
+        <nav aria-label="Categorías del vestidor">{tabsList}</nav>
+        <div className="at-scroll" ref={content} tabIndex={0} role="region" aria-label={'Opciones de '+groups[tab]}>
         {look&&<div className="at-grid" key={tab}>
           {options(model,tab).map(item=><Choice item={item} model={model} owned={owned} look={look} disabled={busy||!wallet} key={item.id}
            onPick={()=>{if(!busy&&wallet)change({...look,[tab]:item.id})}}/>)}
         </div>}
+        </div>
       </div>
     </div>
     <footer className="at-foot">
       {wallet&&<div className={enough?"at-summary":"at-summary at-short"} aria-live="polite" aria-atomic="true">
-        <span>Disponible<b>{balance} MC</b></span>
         <span>Total a pagar<b>{total} MC</b></span>
         <span>{enough?'Te quedan':'Te faltan'}<b>{Math.abs(balance-total)} MC</b></span>
       </div>}
       {error&&!sheet?<p className="at-error" role="alert">{error}</p>:note?<p role="status">{note}</p>:null}
       <button type="button" className="at-main" disabled={busy||!wallet||!dirty||!enough} onClick={submit}>
+        {total?<ShoppingBag size={18}/>:<Check size={18}/>}
         {busy?'Un momento…':!wallet?'Vestidor no disponible':!enough?'Saldo insuficiente':total?'Revisar compra':'Guardar avatar'}
+        {total>0&&enough&&<ChevronRight size={16}/>}
       </button>
     </footer>
     {sheet&&<Sheet close={close} balance={balance} complete={commit} items={toBuy}

@@ -164,6 +164,14 @@ const client=(id,rules=2)=>{
  return {send,get,ws}
 }
 try{
+ const route='http://127.0.0.1:'+port+'/health'
+ const health=await fetch(route,{headers:{origin}})
+ assert.equal(health.headers.get('access-control-allow-origin'),origin)
+ assert.deepEqual(await health.json(),{service:'MathyKart',roadRules:2})
+ const wrong=await fetch(route,{headers:{origin:'https://other.example.invalid'}})
+ assert.equal(wrong.status,403)
+ assert.match(await (await fetch(route)).text(),/pistas 2/)
+ console.log('OK · diagnóstico del origen y versión de pistas')
  const stale=client(1,1)
  assert.match((await stale.get('error')).message,/Actualiza/)
  const refused=client(21),bad=client(-1)

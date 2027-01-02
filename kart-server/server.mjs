@@ -18,6 +18,7 @@ const rpc=async(name,args)=>{
   const detail=await res.json().catch(()=>null)
   if(detail?.message==='MathyKart está cerrado por el maestro.')throw Error(detail.message)
   if(detail?.code==='PGRST202')throw Error('Falta instalar el SQL 11 de acceso directo de MathyKart.')
+  if(res.status===401||res.status===403)throw Error('El servidor no pudo validar el acceso a MathWallet. Avisa al administrador.')
   if(name==='v3_perfil_directo')throw Error('No se pudo abrir el perfil de MathyKart. Revisa el grupo y el periodo del alumno.')
   throw Error('No se confirmó la carrera. Revisa el periodo y el registro de premios.')
  }
@@ -48,8 +49,18 @@ const wallet={
 const game=league(wallet)
 const server=createServer((req,res)=>{
  if(req.url==='/health'){
-  res.writeHead(200,{'Content-Type':'text/plain','Cache-Control':'no-store'})
-  res.end('MathyKart v3 · ok')
+  const from=req.headers.origin
+  const headers={'Cache-Control':'no-store','Vary':'Origin'}
+  if(from){
+   // Únicamente datos públicos de diagnóstico. El WebSocket conserva
+   // la validación de origen y no se admiten orígenes alternativos.
+   headers['Access-Control-Allow-Origin']=from
+   if(from!==origin){res.writeHead(403,headers);return res.end('Origen incompatible')}
+   res.writeHead(200,{...headers,'Content-Type':'application/json; charset=utf-8'})
+   return res.end(JSON.stringify({service:'MathyKart',roadRules}))
+  }
+  res.writeHead(200,{...headers,'Content-Type':'text/plain; charset=utf-8'})
+  res.end('MathyKart v3 · ok · pistas '+roadRules)
  }
  else if(req.url==='/directo'){
   res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'})
@@ -90,7 +101,7 @@ wss.on('connection',ws=>{
    if(a.type==='login')throw Error('Actualiza MathWallet para entrar desde tu perfil.')
    if(checking||a.type!=='perfil'||!Number.isSafeInteger(a.id)||a.id<1)throw Error('Acceso no válido.')
    checking=true
-   if(a.version!==3||a.roadRules!==roadRules)throw Error('Actualiza MathWallet para entrar a MathyKart.')
+   if(a.version!==3||a.roadRules!==roadRules)throw Error('Actualiza MathWallet para entrar a MathyKart. La versión de las pistas no coincide.')
    const user=await rpc('v3_perfil_directo',{p_alumno:a.id})
    if(!user||Number(user.id)!==+a.id||![1,2].includes(user.grade)||!user.periodNumber)throw Error('No se encontró un perfil de alumno válido.')
    const previous=game.people.get(String(user.id))
@@ -98,7 +109,7 @@ wss.on('connection',ws=>{
    if(ws.readyState!==1)return
    player=game.attach(user,reply);clearTimeout(timeout)
   }catch(err){
-   reply({type:'error',message:err instanceof SyntaxError?'Formato incorrecto.':err.message})
+   reply({type:'error',message:err instanceof SyntaxError?'Formato incorrecto.':['TimeoutError','AbortError','TypeError'].includes(err.name)?'MathWallet no respondió a tiempo. Vuelve a intentarlo.':err.message})
    if(!player)ws.close(1008)
   }
  })

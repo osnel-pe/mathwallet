@@ -1,58 +1,73 @@
-// Solo se intenta conectar mientras el alumno tiene abierto MathyKart.
-// La primera conexión puede despertar una instancia gratuita de Render.
 import {roadRules} from './routes.js'
-const startupMs=135000
+// Se consulta el servicio únicamente cuando el alumno abre el juego.
+// Nunca se envían datos del alumno a la comprobación HTTP.
+export const startupMs=90000
 const resumeMs=23500
-const attemptMs=23000
-
+export const defaultServer='wss://mathykart-salas.onrender.com/kart'
+export function serverUrl(value){
+ const raw=String(value||'').trim()||defaultServer
+ const url=raw.replace(/^https:\/\//i,'wss://').replace(/\/+$/,'').replace(/^(wss:\/\/[^/]+)$/i,'$1/kart')
+ return /^wss:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]+)?\/kart$/i.test(url)&&!/^wss:\/\/tu-servidor(?:[./:]|$)/i.test(url)?url:''
+}
 export function online(url,user,receive){
- let active=true,socket,delay=1000,retry,timeout,started=false,latency=0,control=0,lastReply=0
- let deadline=Date.now()+startupMs,refused=false
- const transmit=a=>{if(socket?.readyState===1)socket.send(JSON.stringify(a))}
+ let active=true,socket,retry,timeout,started=false,latency=0,control=0,lastReply=0
+ let deadline=Date.now()+startupMs,attempt=0,stage='opening',health='unknown'
+ const probe=new AbortController()
+ const report=phase=>{stage=phase;receive({type:'phase',phase,attempt,health})}
+ function stop(){
+  active=false;probe.abort()
+  clearInterval(heartbeat);clearTimeout(retry);clearTimeout(timeout)
+ }
+ function lost(message){
+  if(!active)return
+  stop()
+  const ws=socket;socket=null;ws?.close()
+  receive({type:'lost',initial:!started,message})
+ }
+ function problem(){
+  if(globalThis.navigator?.onLine===false)return 'Tu dispositivo está sin conexión. Vuelve a conectarte y pulsa Reintentar.'
+  if(started)return 'Se perdió la conexión con la carrera. Vuelve a entrar para revisar tu avance.'
+  if(stage==='profile')return 'La sala respondió, pero no se pudo validar tu perfil. Revisa tu grupo y el periodo escolar.'
+  if(health==='origin')return 'Render no reconoce esta dirección de MathWallet. Revisa MATHYKART_ORIGIN en Render.'
+  if(health==='ready')return 'Render responde, pero no se pudo abrir la sala. Revisa la dirección de /kart y el origen de MathWallet.'
+  return 'No llegó una respuesta de la sala. Comprueba si Render está activo y vuelve a intentarlo.'
+ }
+ function transmit(a){
+  if(socket?.readyState!==1)return
+  try{socket.send(JSON.stringify(a))}catch{disconnected(socket,1006)}
+ }
  const heartbeat=setInterval(()=>{
-  if(!active||socket?.readyState!==1||!started||deadline)return
-  if(performance.now()-lastReply>5000){const ws=socket;disconnected(ws,1006);ws.close();return}
+  if(!active||!started||deadline||socket?.readyState!==1)return
+  if(performance.now()-lastReply>6000)return disconnected(socket,1006)
   transmit({type:'ping',at:performance.now()})
   if(control)transmit({type:'input',value:control})
  },550)
- function stop(){
-  active=false
-  clearInterval(heartbeat);clearTimeout(retry);clearTimeout(timeout)
- }
- function lost(){
-  if(!active)return
-  stop()
-  const ws=socket;socket=null
-  ws?.close()
-  receive({type:'lost',initial:!started})
- }
  function disconnected(ws,code){
   if(!active||socket!==ws)return
   clearTimeout(timeout);control=0;socket=null
-  if(refused||code===1008||code===1002||code===1003)return lost()
+  if(ws.readyState<2)ws.close()
   if(!deadline)deadline=Date.now()+resumeMs
-  const remaining=deadline-Date.now()
-  if(remaining<=0)return lost()
-  receive({type:started?'reconnecting':'warming'})
-  if(!active)return
-  const wait=Math.min(remaining,Math.round(delay*(1+Math.random()*.25)))
+  if(code===1008||code===1002||code===1003||Date.now()>=deadline)return lost(problem())
+  if(started)receive({type:'reconnecting'})
+  else report(health==='ready'?'opening':'warming')
+  const wait=Math.min(deadline-Date.now(),Math.min(4600,450*2**Math.min(attempt,4)))
   retry=setTimeout(connect,wait)
-  delay=Math.min(8000,delay*2)
  }
  function connect(){
   if(!active)return
   const left=deadline-Date.now()
-  if(left<=0)return lost()
+  if(left<=0)return lost(problem())
   let ws
-  try{ws=new WebSocket(url)}catch{return lost()}
-  socket=ws;refused=false
-  timeout=setTimeout(()=>{
-   if(!active||ws!==socket)return
-   ws.close()
-   disconnected(ws,1006)
-  },Math.min(attemptMs,left))
+  try{ws=new WebSocket(url)}catch{return lost('No se pudo abrir la dirección de la sala.')}
+  socket=ws;attempt++
+  if(!started)report(attempt===1||health==='ready'?'opening':'warming')
+  timeout=setTimeout(()=>disconnected(ws,1006),Math.min(started?9000:70000,left))
   ws.onopen=()=>{
-   if(active&&ws===socket)transmit({type:'perfil',version:3,roadRules,id:Number(user.id)})
+   if(!active||ws!==socket)return
+   clearTimeout(timeout)
+   timeout=setTimeout(()=>lost('La sala contestó pero no confirmó el perfil. Revisa el periodo y el grupo del alumno.'),Math.min(19000,Math.max(0,deadline-Date.now())))
+   if(!started)report('profile')
+   transmit({type:'perfil',version:3,roadRules,id:Number(user.id)})
   }
   ws.onmessage=e=>{
    if(!active||ws!==socket)return
@@ -60,21 +75,12 @@ export function online(url,user,receive){
    try{m=JSON.parse(e.data)}catch{return}
    if(!m||typeof m.type!=='string')return
    lastReply=performance.now()
-   if(m.type==='pong'){
-    latency=performance.now()-m.at
-    return
-   }
-   if(m.type==='error'&&deadline){
-    refused=true
-    receive(m)
-    return lost()
-   }
+   if(m.type==='pong'){latency=performance.now()-m.at;return}
+   if(m.type==='error'&&deadline)return lost(m.message||problem())
    if(m.type==='status'){
-    if(m.version!==3||m.gridRules!==1||m.roadRules!==roadRules){
-     receive({type:'error',message:'El servidor todavía no tiene la actualización de puentes y playas. Vuelve a intentar cuando termine el despliegue.'})
-     return lost()
-    }
-    clearTimeout(timeout);started=true;deadline=0;delay=450
+    if(m.version!==3||m.gridRules!==1||m.roadRules!==roadRules)return lost('La aplicación y el servidor tienen versiones distintas. Actualiza ambos y vuelve a abrir MathWallet.')
+    if(!m.me||String(m.me.id)!==String(user.id))return lost('El servidor no confirmó este perfil. Vuelve a abrir MathWallet.')
+    clearTimeout(timeout);probe.abort();started=true;deadline=0;attempt=0
     receive({type:'connected'})
    }
    if(m.type==='start')m.delay=Math.max(0,m.delay-Math.min(300,latency/2))
@@ -83,6 +89,21 @@ export function online(url,user,receive){
   ws.onclose=e=>disconnected(ws,e.code)
  }
  connect()
+ // En paralelo para que una respuesta HTTP lenta no retrase una sala disponible.
+ if(active&&!started&&typeof fetch==='function'){
+  fetch(url.replace(/^wss:/,'https:').replace(/\/kart$/,'/health'),{
+   signal:probe.signal,cache:'no-store',credentials:'omit',redirect:'error'
+  }).then(async res=>{
+   if(!active||started)return
+   if(res.status===403){health='origin';return lost(problem())}
+   if(!res.ok)return
+   const info=await res.json()
+   if(!active||started||info?.service!=='MathyKart')return
+   if(info.roadRules!==roadRules)return lost('La versión de las pistas no coincide. Actualiza Render y Vercel.')
+   health='ready'
+   if(stage!=='profile')report('opening')
+  }).catch(()=>{}) // Una versión anterior puede no ofrecer CORS. La sala decide.
+ }
  return {send:a=>{if(a.type==='input')control=a.value;transmit(a)},close:()=>{
   if(!active)return
   stop()

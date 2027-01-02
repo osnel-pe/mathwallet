@@ -2,27 +2,30 @@ import React,{useEffect,useRef,useState,useLayoutEffect} from 'react'
 import {ArrowLeft,ArrowRight,ChevronLeft,ChevronRight,Check,Flag,Globe2,Users,CarFront,Play,MessageCircle,Send,Timer,Volume2,VolumeX,X,Zap,ShieldCheck,Trophy,RotateCcw,Radio,MapPin,Minus,Plus} from 'lucide-react'
 import {cars,tracks,clock,rank,makeTrack,clamp,maxGrid,minSoloBots} from './world.js'
 import {renderer,carSprite,landscape,pilot} from './paint.js'
+import {card,normalize,courseLabel} from './course.js'
 import {faces} from './league.js'
-import {online} from './connect.js'
+import {online,serverUrl,startupMs} from './connect.js'
 import {motor} from './motor.js'
 import {timeline} from './timeline.js'
 import {arrivalDuration,arrivalPose} from './arrival.js'
 import {segment,openEdge,routeNames} from './routes.js'
+
 import {ready} from './art.js'
 import './kart.css'
-const rawUrl=(import.meta.env.VITE_MATHYKART_WS||'').trim()
-const url=rawUrl.replace(/^https:\/\//i,'wss://').replace(/\/+$/,'').replace(/^(wss:\/\/[^/]+)$/,'$1/kart')
-const available=/^wss:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]+)?\/kart$/i.test(url)&&!/^wss:\/\/tu-servidor(?:[./:]|$)/i.test(url)
+const url=serverUrl(import.meta.env.VITE_MATHYKART_WS)
+const available=!!url
 const pad=n=>String(n).padStart(2,'0')
 function Art({avatar,car,track}){
  const ref=useRef(null)
+ const [artLoaded,setArt]=useState(false)
+ useEffect(()=>{let valid=true;ready.then(()=>{if(valid)setArt(true)});return ()=>{valid=false}},[])
  useLayoutEffect(()=>{
   const c=ref.current.getContext('2d')
   c.clearRect(0,0,620,520)
-  if(track!=null)c.drawImage(landscape(tracks[track],true),0,0,620,520)
+  if(track!=null)card(c,tracks[track],landscape(tracks[track],true))
   else if(car!=null)c.drawImage(carSprite(car,avatar),0,0)
   else c.drawImage(pilot(avatar),50,0,520,520)
- },[car,track,avatar])
+ },[car,track,avatar,artLoaded])
  return <canvas aria-hidden="true" ref={ref} width="620" height="520"/>
 }
 function Prompt({q,send,tip}){
@@ -43,19 +46,23 @@ function Garage({selection,set,me,close}){
  const [search,filter]=useState('')
  const [chosen,select]=useState(set[tab])
  const isCar=tab==='car'
- const items=isCar?cars:tracks.filter(t=>(t.country+' '+t.name).toLowerCase().includes(search.toLowerCase()))
- return <div className="mk-panel">
+ const list=useRef(null)
+ useEffect(()=>{if(list.current)list.current.scrollTop=0},[search,tab])
+ const items=isCar?cars:tracks.filter(t=>normalize(t.country+' '+t.name+' '+courseLabel(t)).includes(normalize(search)))
+ const candidate=items.some(i=>i.id===chosen)?chosen:items[0]?.id
+ return <div className="mk-panel mk-garage">
   <div className="mk-row"><h2>{isCar?'Elige tu coche':'Elige tu circuito'}</h2><button aria-label="Cerrar" onClick={close}><X/></button></div>
   <div className="mk-tabs"><button aria-pressed={!isCar} onClick={()=>{choose('track');select(set.track)}}>50 circuitos</button><button aria-pressed={isCar} onClick={()=>{choose('car');select(set.car)}}>15 coches</button></div>
-  {!isCar&&<input value={search} onChange={e=>filter(e.target.value)} placeholder="Buscar país o pista" aria-label="Buscar país o pista"/>}
-  <div className="mk-grid">
-   {items.map(v=><button key={v.id} aria-pressed={chosen===v.id} onClick={()=>select(v.id)}>
+  {!isCar&&<input value={search} onChange={e=>filter(e.target.value)} placeholder="Buscar país, pista o terreno" aria-label="Buscar país, pista o terreno"/>}
+  <div ref={list} className={isCar?"mk-grid":"mk-grid mk-courses"}>
+   {!items.length&&<p role="status">No hay pistas con ese nombre o terreno.</p>}
+   {items.map(v=><button key={v.id} aria-pressed={candidate===v.id} onClick={()=>select(v.id)}>
     {isCar?<Art car={v.id} avatar={me.avatar}/>:<Art track={v.id}/>}
     <small>{isCar?pad(v.id+1):v.country}</small><strong>{v.name}</strong>
-    {!isCar&&<small className="mk-route-label">{[...new Set(v.route.map(a=>routeNames[a.kind]))].slice(0,3).join(' · ')}</small>}
+    {!isCar&&<small className="mk-route-label">{v.length} m · {courseLabel(v)}</small>}
    </button>)}
   </div>
-  <button className="mk-go" onClick={()=>{set.update(tab,chosen);close()}}>Elegir {isCar?cars[chosen].name:tracks[chosen].country}<Check/></button>
+  <button className="mk-go" disabled={candidate==null} onClick={()=>{set.update(tab,candidate);close()}}>{candidate==null?'Sin resultados':'Elegir '+(isCar?cars[candidate].name:tracks[candidate].country)}<Check/></button>
  </div>
 }
 function Chat({send,messages}){
@@ -226,9 +233,26 @@ function Lobby({state,scope,choose,join,create,close,setBots}){
   <button className="mk-go" onClick={create}>Crear sala · {tracks[state.track].country}<Users/></button>
  </div>
 }
+function Opening({state,back,retry}){
+ const [seconds,set]=useState(0)
+ useEffect(()=>{
+  const start=Date.now()
+  const clock=setInterval(()=>set(Math.floor((Date.now()-start)/1000)),1000)
+  return ()=>clearInterval(clock)
+ },[])
+ const profile=state.phase==='profile'
+ const ready=state.health==='ready'
+ const title=profile?'Verificando tu perfil':ready?'Abriendo la sala':seconds>=6?'Iniciando el servidor':'Conectando a MathyKart'
+ return <section className="mk-panel mk-opening">
+  <div className="mk-radio" aria-hidden="true"><Radio/></div>
+  <h2 role="status">{title}</h2>
+  <p>{profile?'La sala ya respondió. Estamos consultando tu grupo y tus carreras.':ready?'El servidor está activo. Falta conectar con la sala.':'Si es la primera carrera después de una pausa, Render puede tardar alrededor de un minuto.'}</p>
+  <div className="mk-conn-time"><Timer/>{seconds} s de {startupMs/1000} s · Intento {state.attempt||1}</div>
+  <button onClick={back}>Volver a mis juegos</button>
+  {seconds>=12&&<button onClick={retry}>Reintentar ahora</button>}
+ </section>
+}
 export default function MathyKart({student,onBack}){
- const [loaded,loadedArt]=useState(false)
- useEffect(()=>{let active=true;const show=()=>{if(active)loadedArt(true)};const timeout=setTimeout(show,3500);ready.then(show);return ()=>{active=false;clearTimeout(timeout)}},[])
  const [state,update]=useState({me:null,online:[],rooms:[],room:null,used:0,track:0,car:0,soloBots:9,groupBots:0,finish:null,view:available?'connecting':'setup',scope:'group',messages:[]})
  const socket=useRef(null),frame=useRef(null),arrival=useRef(null),currentRace=useRef(null)
  const [err,error]=useState(''),[load,refresh]=useState(0)
@@ -246,11 +270,11 @@ export default function MathyKart({student,onBack}){
   const receive=m=>{
    if(cancelled)return
    if(m.type==='connected')patch({recovering:false,warming:false})
-   if(m.type==='warming')patch({warming:true})
+   if(m.type==='phase')patch({phase:m.phase,attempt:m.attempt,health:m.health})
    if(m.type==='reconnecting')patch({recovering:true})
    if(m.type==='frame'){if(currentRace.current&&m.id===currentRace.current)frame.current=m;return}
    if(m.type==='error'){error(m.message);return}
-   if(m.type==='lost'){arrival.current=null;frame.current=null;currentRace.current=null;error(e=>e||(m.initial?'El servidor tardó demasiado en responder. Revisa tu conexión y vuelve a intentarlo.':'Se cerró la conexión. Vuelve a entrar para revisar tu avance.'));patch({view:'lost',recovering:false,warming:false});return}
+   if(m.type==='lost'){arrival.current=null;frame.current=null;currentRace.current=null;error(m.message||'Se perdió la conexión. Vuelve a intentarlo.');patch({view:'lost',recovering:false,warming:false});return}
    if(m.type==='status'){
     const profile={me:m.me,used:m.used,grade:m.grade}
     if(m.racing)patch(profile)
@@ -288,7 +312,7 @@ export default function MathyKart({student,onBack}){
   }
   function connect(){
    if(!available){patch({view:'setup'});return}
-   error('');patch({view:'connecting',me:null,room:null,recovering:false,warming:false})
+   error('');patch({view:'connecting',me:null,room:null,recovering:false,phase:'opening',attempt:1,health:'unknown'})
    const id=Number(student?.id)
    if(!Number.isSafeInteger(id)||id<1){
     error('Vuelve a abrir tu perfil de MathWallet.');patch({view:'lost'});return
@@ -306,7 +330,7 @@ export default function MathyKart({student,onBack}){
  const close=()=>{if(view==='road'&&!state.finish)quit();else if(['lost','setup','connecting','home','waiting'].includes(view))onBack?.();else back()}
  const change=(key,value)=>patch({[key]:value})
  const panel=view==='track'||view==='car'
- if(!loaded&&!['connecting','lost','setup','road'].includes(view))return <main className="mk-shell mk-loading"><p>Preparando la pista…</p></main>
+
  return <main className="mk-shell">
  {view==='road'?<Road race={state.race} player={me} packet={frame} send={send} messages={state.messages} quit={quit} finish={state.finish} complete={complete} recovering={state.recovering}/>:<>
  <div className="mk-bg"/>
@@ -336,12 +360,7 @@ export default function MathyKart({student,onBack}){
  </div>}
  {view!=='home'&&<div className="mk-center">
   {view==='setup'&&<div className="mk-panel"><h2>Servidor de carreras sin configurar</h2><p>MathyKart necesita una dirección de servidor válida para registrar los Mc. Avisa al administrador de MathWallet.</p><button onClick={close}>Volver</button></div>}
-  {view==='connecting'&&<div className="mk-panel mk-opening" role="status">
-   <div className="mk-signal" aria-hidden="true"><Radio/></div>
-   <h2>{state.warming?'Preparando la pista…':'Conectando a MathyKart…'}</h2>
-   <p>{state.warming?'El servidor está tardando en responder. Seguimos intentando la conexión automáticamente.':'Si es la primera carrera después de una pausa, el servidor puede tardar alrededor de un minuto en arrancar.'}</p>
-   <small>Mantén esta pantalla abierta. No necesitas volver a tocar «Correr».</small>
-  </div>}
+  {view==='connecting'&&<Opening key={load} state={state} back={close} retry={()=>refresh(n=>n+1)}/>}
   {panel&&<Garage selection={view} set={{car,track,update:change}} close={back} me={{...me,avatar}}/>}
   {view==='solo'&&<div className="mk-panel mk-solo">
    <div className="mk-row"><h2>Correr en solitario</h2><button aria-label="Cerrar" onClick={back}><X/></button></div>
@@ -370,7 +389,7 @@ export default function MathyKart({student,onBack}){
     <div className="mk-row">Bono por puesto <b>+{result.bonus} Mc</b></div>
     <button className="mk-go" onClick={back}>Volver al garaje <ArrowRight/></button>
   </div>}
-  {view==='lost'&&<div className="mk-panel"><h2>Conexión de MathyKart</h2><p>{err}</p><button className="mk-go" onClick={()=>refresh(n=>n+1)}>Volver a conectar</button></div>}
+  {view==='lost'&&<div className="mk-panel"><h2>Conexión de MathyKart</h2><p>{err}</p><button className="mk-go" onClick={()=>refresh(n=>n+1)}>Reintentar</button><button onClick={close}>Volver a mis juegos</button></div>}
  </div>}
  </>}
  {state.recovering&&<div className="mk-reconnect" role="status"><Radio/> Reconectando a la sala…</div>}

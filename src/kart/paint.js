@@ -249,6 +249,7 @@ export function renderer(screen,track,players){
  const trees=[tree(track,0),tree(track,1),tree(track,2)]
  const pickups=Object.fromEntries(['block','boost','gift'].map(k=>[k,pickup(k)]))
  const dark=track.land==='neon'||track.land==='aurora'
+ const tint=dark?'#6a89d3':'#e9fff8'
  const ground=skies[track.land][4],light=skies[track.land][5]
  const image=(s,x,y,w,h)=>c.drawImage(s,x-w/2,y-h,w,h)
  let w=0,h=0
@@ -276,10 +277,14 @@ export function renderer(screen,track,players){
 
   const crop=portrait?1140:1810
   c.drawImage(sky,(2200-crop)*(.5+pan),0,crop,600,0,0,w,horizon*1.14)
-  const horizonTint=grad(c,0,horizon*.75,0,horizon+28,'#ffffff00',dark?'#7371ff46':'#e3feff4c')
+  const horizonTint=grad(c,0,horizon*.75,0,horizon+28,'#ffffff00',tint+'4c')
   box(c,0,horizon*.75,w,horizon*.25+30,horizonTint)
   const atSea=zone.kind==='bridge'||zone.kind==='beach'||zone.kind==='river'
-  const floor=atSea?water:zone.kind==='city'?'#8296aa':ground
+  const floor=atSea?water:zone.kind==='city'?(dark?'#233554':'#8296aa'):ground
+  // No hace falta recalcular la textura del agua para animar el oleaje.
+  if(atSea&&water.setTransform&&typeof DOMMatrix!=='undefined'){
+   water.setTransform(new DOMMatrix().translate(Math.sin(time*.7)*18,me.d*.45%480))
+  }
   box(c,0,horizon,w,h-horizon,floor)
   const glow=grad(c,0,horizon,0,horizon+90,'#eafaff22','#eafaff00')
   box(c,0,horizon,w,90,glow)
@@ -300,11 +305,16 @@ export function renderer(screen,track,players){
  for(let d=Math.ceil((focus+5)/14)*14;d<focus+247;d+=14){
   if(d<12||Math.abs(d-track.length)<25)continue
   const n=Math.floor(d/14),a=segment(track,d)
+  if(a.kind==='beach'&&n%5===0)add(d,p=>{
+   const s=p.half
+   drawSprite(art.sails[(n+track.id)%3],p.mid+a.side*s*(2.45+.28*Math.sin(n)),p.y,s*.74,s*.96,a.side)
+  })
   if(a.kind==='bridge'){
    if(n%6===0)add(d,p=>{
     for(const k of [-1,1]){
      const s=p.half,x=p.mid+k*1.28*s
-     drawSprite(art.pier,x,p.y,s*.245,s*1.6)
+     drawSprite(art.pier,x,p.y,s*.32,s*1.6)
+     if(!low)drawSprite(art.flags[n%2],x+k*.15*s,p.y,s*.2,s*.63,k)
      const to=proj(d+84)
      if(to){
       const x2=to.mid+k*1.28*to.half
@@ -336,9 +346,10 @@ export function renderer(screen,track,players){
      const beach=a.kind==='beach'
      const taller=a.kind==='hills'||a.kind==='river'
      const height=taller?1.02+.54*Math.sin(n*.43):.48+.26*Math.sin(n*.84)
-     const sprite=art.dunes[beach||track.land==='desierto'?1:0]
+     const sprite=art.dunes[beach||art.dry?1:0]
      drawSprite(sprite,p.mid+k*s*2.41,p.y,s*3.28,s*height,k)
-     const plant=beach||a.kind==='river'?art.trees[n%2]:trees[n%3]
+     if(!low&&!beach)drawSprite(art.garden,p.mid+k*s*1.69,p.y,s*1.39,s*.38,k)
+     const plant=art.cold||beach||a.kind==='river'?art.trees[n%2]:trees[n%3]
      if(n%4===0||taller)drawSprite(plant,p.mid+k*s*(1.45+.19*Math.sin(n)),p.y,s*(beach?.89:.66),s*(1.11+.15*Math.sin(n*.65)),k)
     }
    })
@@ -349,6 +360,13 @@ export function renderer(screen,track,players){
    drawSprite(art.signs,p.mid+k*s*1.19,p.y-s*.09,s*.28,s*.16,-k)
   })
  }
+ // Banderas de referencia: se colocan fuera de la trayectoria y no tapan la meta.
+ for(let j=0;j<4;j++)add(track.length-36-j*39,p=>{
+  for(const k of [-1,1]){
+   const s=p.half
+   drawSprite(art.flags[j%2],p.mid+k*1.42*s,p.y,s*.29,s*.88,k)
+  }
+ })
  for(const d of [28,track.length])add(d,p=>{
   const s=p.half
   c.save()
@@ -456,7 +474,7 @@ export function renderer(screen,track,players){
  for(let i=pieces.length-2;i>=0;i--){
   const a=pieces[i],b=pieces[i+1],m=a.mid,n=b.mid,l=a.half,r=b.half,y=a.y,z=b.y
   function strip(s,t,col,high=0){
-   const pad=high?.42:.65
+   const pad=high?.42:.85
    poly(c,col,m+l*s,y-high*l+pad,m+l*t,y-high*l+pad,n+r*t,z-high*r,n+r*s,z-high*r)
   }
   // Solape subpíxel de las bases: evita que el cielo o el agua asomen
@@ -482,14 +500,18 @@ export function renderer(screen,track,players){
     }else strip(-k*.98,-k*1.12,'#328d96')
    }
   }else{
-   if(kind!==zone.kind||city)baseStrip(-20,20,city?'#8296aa':ground)
+   if(kind!==zone.kind||city)baseStrip(-20,20,city?(dark?'#233554':'#8296aa'):ground)
    if(!city&&!low)strip(-20,20,verge)
    if(stripe)strip(-20,20,light+'0e')
   }
   baseStrip(-1.03,1.03,city?'#84909e':'#47536a')
   baseStrip(-.91,.91,dark?'#272940':city?'#303946':'#384352')
-  strip(-.89,.89,stripe?'#ffffff03':'#0a132506')
   if(!low&&!far)strip(-.91,.91,texture)
+  // Acentos longitudinales en lugar de líneas horizontales entre tramos.
+  if(!low&&!far&&city)for(const k of [-1,1]){
+   strip(k*.53,k*.72,dark?'#6279fd12':'#c9f6ff08')
+   strip(k*.7,k*.73,dark?'#ac9dff12':'#d2feff0a')
+  }
   if(far&&!bridge){
    if(objects.has(i))for(const e of objects.get(i).sort((a,b)=>b.p.z-a.p.z))e.cb(e.p)
    continue
@@ -499,6 +521,7 @@ export function renderer(screen,track,players){
    const risk=openEdge(track,d,k)
    strip(k*.65,k*.84,'#08111f12')
    strip(k*.84,k*.86,white)
+   if(!low&&!far&&!risk)strip(k*.79,k*.802,dark?'#7cedff77':'#eaebdc56')
    strip(k*.9,k*.96,risk?'#ffc126':stripe?'#f04d46':white)
    if(risk){
     strip(k*.96,k*.995,stripe?'#151e2b':'#ffe454')
@@ -518,7 +541,11 @@ export function renderer(screen,track,players){
      box(c,px-.016*l,y-l*.18,l*.032,l*.18,'#e7fbff')
     }
    }
-   if(city){baseStrip(k*1.08,k*1.43,'#abb9c9');strip(k*1.4,k*1.43,'#394963')}
+   if(city){
+    baseStrip(k*1.08,k*1.43,dark?'#576398':'#abb9c9')
+    strip(k*1.4,k*1.43,'#394963')
+    if(!low&&stripe)strip(k*1.18,k*1.39,dark?'#b1aff532':'#d2ecfb37')
+   }
    if(stripe)strip(k*.32,k*.337,'#eef8ffcb')
    if(d>track.length-150){strip(k*.9,k*.925,'#ffdb62');strip(k*.936,k*.974,stripe?'#fdfcff':'#18263b')}
   }
