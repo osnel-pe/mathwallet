@@ -235,7 +235,7 @@ export function renderer(screen,track,players){
  const signs=[50,100,150].map(board)
  const contacts=new Map()
  const labels=players.map(p=>{
-  if(p.bot)return null
+  if(p.bot||!p.name)return null
   const a=canvas(330,54),g=a.getContext('2d')
   g.font='bold 23px Arial';g.textAlign='center'
   const name=p.name.slice(0,23),len=Math.min(322,g.measureText(name).width+39)
@@ -407,7 +407,9 @@ export function renderer(screen,track,players){
    image(signs[i],x,p.y-s*.35,s*.38,s*.222)
   }
  })
- for(const it of track.items){
+ for(let n=0;n<track.items.length;n++){
+  const it=track.items[n]
+  if(it.kind==='power'&&track.taken?.includes(n+1))continue
   if(it.d<me.d-1||it.d>focus+250)continue
   add(it.d,p=>{
    const pull=me.magnet&&it.kind==='gift'?clamp((28-it.d+me.d)/28,0,1):0
@@ -416,7 +418,13 @@ export function renderer(screen,track,players){
     if(it.d<=me.d)return
     const a=s*1.19
     circle(c,x,p.y,s*.37,'#06152a98',s*.085)
-    image(orbs[it.power],x,p.y-s*(.14+.06*Math.sin(time*3+it.d)),a,a)
+    const {orb,plate}=orbs[it.power]
+    const top=p.y-s*(.14+.06*Math.sin(time*3+it.d))
+    image(orb,x,top,a,a)
+    if(it.d-me.d<74&&it.d-me.d>1){
+     const size=clamp(s*1.54,88,142)
+     image(plate,clamp(x,size*.5+2,w-size*.5-2),top-a+3,size,size*66/246)
+    }
     return
    }
    if(it.kind==='pad'){
@@ -466,7 +474,7 @@ export function renderer(screen,track,players){
    image(sprites[p.slot],0,0,s,s*.84)
    aura(c,p,s,time,low)
    c.restore()
-   if(!p.bot&&s>14&&(!end||own))tags.push({p,x,y:y-s*.86,s,own})
+   if(labels[p.slot]&&s>14&&(!end||own))tags.push({p,x,y:y-s*.86,s,own})
    const hit=contacts.get(p.id)
    if(p.effect==='bump'||p.effect==='push'){
     if(!hit||hit.id!==p.eventId)contacts.set(p.id,{id:p.eventId,at:time})

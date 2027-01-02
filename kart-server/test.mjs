@@ -126,6 +126,11 @@ const port=Number(process.env.TEST_PORT||17937),origin='https://app.example.inva
 const temp=mkdtempSync(join(tmpdir(),'mk-test-')),shim=join(temp,'mock.mjs')
 // Solo para el proceso hijo de pruebas; no se incorpora al servidor de producción.
 writeFileSync(shim,`
+import crypto from 'node:crypto'
+import {syncBuiltinESMExports} from 'node:module'
+// Solo en el proceso hijo: fijar el sorteo para probar una recogida real con websockets.
+crypto.randomInt=()=>6
+syncBuiltinESMExports()
 const ledger=new Map()
 globalThis.fetch=async(url,opts)=>{
  const json=Response.json
@@ -151,7 +156,7 @@ const child=spawn(process.execPath,['--import',shim,'server.mjs'],{cwd:import.me
 child.stderr.pipe(process.stderr)
 const timeout=setTimeout(()=>{child.kill();rmSync(temp,{recursive:true,force:true});process.exit(2)},32000)
 await new Promise(res=>child.stdout.once('data',res))
-const client=(id,rules=3)=>{
+const client=(id,rules=4)=>{
  let queue=[],waits=[]
  const ws=new WebSocket('ws://127.0.0.1:'+port+'/kart',{origin})
  const send=m=>ws.send(JSON.stringify(m))
@@ -167,12 +172,12 @@ try{
  const route='http://127.0.0.1:'+port+'/health'
  const health=await fetch(route,{headers:{origin}})
  assert.equal(health.headers.get('access-control-allow-origin'),origin)
- assert.deepEqual(await health.json(),{service:'MathyKart',roadRules:3})
+ assert.deepEqual(await health.json(),{service:'MathyKart',roadRules:4})
  const wrong=await fetch(route,{headers:{origin:'https://other.example.invalid'}})
  assert.equal(wrong.status,403)
- assert.match(await (await fetch(route)).text(),/pistas 3/)
+ assert.match(await (await fetch(route)).text(),/pistas 4/)
  console.log('OK · diagnóstico del origen y versión de pistas')
- const stale=client(1,2)
+ const stale=client(1,3)
  assert.match((await stale.get('error')).message,/Actualiza/)
  const refused=client(21),bad=client(-1)
  for(const test of [refused,bad]) assert.equal((await test.get('error')).type,'error')
@@ -218,10 +223,13 @@ try{
  a.send({type:'bots',bots:5});await b.get('lobby',m=>m.room?.bots===5)
  a.send({type:'start'});assert.match((await a.get('error')).message,/Todos/)
  answer(third,gate.q);await third.get('ready');a.send({type:'start'})
- await third.get('start')
+ const fromThird=await third.get('start')
  console.log('OK · mínimo 3 alumnos y todos con respuesta correcta')
  const [p,q]=await Promise.all([a.get('start'),b.get('start')])
  assert.deepEqual(p.players,q.players);assert.equal(p.players.length,8)
+ assert.deepEqual(p.track,q.track);assert.deepEqual(fromThird.track,p.track)
+ assert.deepEqual(p.players.filter(x=>!x.bot).map(x=>x.name),['Piloto 1','Piloto 2','Piloto 3'])
+ assert.ok(p.track.items.some(x=>x.kind==='power'))
  assert.equal(p.players.filter(x=>x.bot&&!x.name).length,5)
  a.send({type:'chat',text:'¡Vamos!'});assert.equal((await b.get('chat')).text,'¡Vamos!')
  b.send({type:'chat',text:'🏁'});assert.equal((await a.get('chat',m=>m.text==='🏁')).text,'🏁')
@@ -233,6 +241,11 @@ try{
  const pickup=await a.get('frame',m=>m.players[0][15]?.some(Boolean))
  const item=pickup.players[0][15].find(Boolean)
  assert.equal(item[1],'pulse')
+ const sharedPickup=await b.get('frame',m=>m.frame===pickup.frame)
+ assert.deepEqual(sharedPickup.taken,pickup.taken)
+ assert.ok(sharedPickup.taken.includes(item[0]))
+ assert.equal(sharedPickup.players.flatMap(x=>x[15]).filter(x=>x?.[0]===item[0]).length,1)
+ assert.ok((await third.get('frame',m=>m.frame===pickup.frame)).taken.includes(item[0]))
  a.send({type:'use',race:'distinta',id:item[0]})
  b.send({type:'use',race:p.id,id:item[0]})
  const following=await a.get('frame',m=>m.frame>pickup.frame)
@@ -243,7 +256,7 @@ try{
  console.log('OK · cápsula recogida, ID de sala y dueño verificados y uso sincronizado')
  a.ws.terminate();await new Promise(r=>setTimeout(r,250))
  const c=client(1),back=await c.get('start')
- assert.ok(back.resumed);assert.equal(back.id,p.id);assert.equal((await c.get('status')).used,1)
+ assert.ok(back.track.taken.includes(item[0]));assert.ok(back.resumed);assert.equal(back.id,p.id);assert.equal((await c.get('status')).used,1)
  assert.ok((await c.get('frame')).frame>f.frame);assert.deepEqual(back.players[0].belt[0],saved)
  c.ws.close();b.ws.close();third.ws.close()
  console.log('OK · reconexión a la misma carrera sin gastar un intento adicional')

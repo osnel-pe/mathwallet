@@ -1,5 +1,5 @@
 // Un solo plano para la simulación y el dibujo. Distancias en metros.
-export const roadRules=3
+export const roadRules=4
 export const routeNames={beach:'Playa',city:'Calles',river:'Ribera',bridge:'Puente',hills:'Lomas'}
 export function routeFor(t){
  const start={costa:'beach',ciudad:'city',neon:'city',selva:'river',sakura:'river',nieve:'hills',aurora:'hills',sierra:'hills',desierto:'hills',sabana:'hills'}[t.land]

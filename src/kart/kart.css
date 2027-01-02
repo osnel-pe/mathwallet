@@ -366,3 +366,23 @@
  .mk-shell .mk-belt .mk-filled span{animation:mk-pop .24s ease-out}
  @keyframes mk-pop{0%{transform:scale(.7);opacity:.4}75%{transform:scale(1.08)}to{transform:scale(1);opacity:1}}
 }
+/* La lectura funciona también sin distinguir los colores. */
+.mk-shell .mk-power-alert{display:grid;gap:3px;line-height:1.16;padding:9px 13px;max-width:92%;z-index:1}
+.mk-shell .mk-power-alert strong{display:flex;align-items:center;justify-content:center;gap:7px}
+.mk-shell .mk-power-alert small{line-height:1.2;font-weight:650}
+.mk-shell .mk-power-alert .mk-effect-clock{color:inherit;font-size:12px;font-weight:800}
+.mk-shell .mk-belt .mk-filled small{font-weight:650;color:var(--glow);font-size:11px;line-height:1.1}
+.mk-shell .mk-belt .mk-filled{gap:1px;padding:4px 1px}
+.mk-shell .mk-belt .mk-filled span{width:28px;height:26px;border-radius:9px}
+.mk-shell .mk-belt .mk-filled svg{width:20px;height:20px}
+.mk-shell .mk-belt .mk-filled b{font-size:clamp(12px,3.2vw,14px)}
+.mk-shell .mk-speed button{color:#75ffef;border-radius:12px}
+.mk-shell .mk-speed button[aria-pressed=true]{background:#ff637825;color:#ffb3c4;border-color:#ffb3c4;box-shadow:none}
+@media(max-height:710px) and (orientation:portrait),(max-height:500px) and (orientation:landscape){
+ .mk-shell .mk-belt .mk-filled{padding:2px 1px}
+ .mk-shell .mk-belt .mk-filled span{height:21px;width:24px;border-radius:7px}
+ .mk-shell .mk-belt .mk-filled svg{height:17px;width:17px}
+ .mk-shell .mk-belt .mk-filled small{font-size:10px}
+ .mk-shell .mk-belt .mk-filled b{font-size:11px}
+ .mk-shell .mk-power-alert{padding:6px 10px}
+}

@@ -6,6 +6,7 @@ import {card,normalize,courseLabel} from './course.js'
 import {faces} from './league.js'
 import {online,serverUrl,startupMs} from './connect.js'
 import {motor} from './motor.js'
+import {StartLights,PowerBar,PowerGuide} from './PowerBar.jsx'
 import {timeline} from './timeline.js'
 import {arrivalDuration,arrivalPose} from './arrival.js'
 import {segment,openEdge,routeNames} from './routes.js'
@@ -76,13 +77,17 @@ function Chat({send,messages}){
   </form>
  </div>
 }
-function Road({race,player,packet,send,messages,quit,finish,complete,recovering}){
+function Road({race,player,packet,send,messages,quit,finish,complete,recovering,engine,prepare,muted}){
  const screen=useRef(null),ctrl=useRef(0),[hud,set]=useState({place:1,energy:46,coins:0,v:0,delay:5,progress:0,time:0})
- const [chat,toggle]=useState(false),[sound,volume]=useState(false)
+ const [chat,toggle]=useState(false),[sound,volume]=useState(true)
  const [notice,show]=useState(null),[fault,setFault]=useState(false)
- const engine=useRef(null)
- useEffect(()=>()=>{engine.current?.stop();engine.current=null},[])
- useEffect(()=>{engine.current?.update(hud)},[hud])
+ const inventory=useRef([])
+ useEffect(()=>{
+  muted.current=false
+  prepare()
+  return ()=>engine.current?.idle()
+ },[engine,prepare])
+ useEffect(()=>{if(sound)engine.current?.update(hud)},[hud,sound,engine])
  useEffect(()=>{
   if(!hud.eventId)return
   const name={sea:'¡Al mar! · Regresando',river:'¡Al río! · Regresando',return:'De vuelta en pista',gift:'+1 Mc',boost:hud.delta?'+'+hud.delta+' de energía':'Energía completa',pad:'¡Impulso!',block:'¡Impacto! · Frena',turbo:'¡Turbo!',bump:'Choque · Pierdes velocidad',push:'¡Empujón!'}[hud.effect]
@@ -92,11 +97,11 @@ function Road({race,player,packet,send,messages,quit,finish,complete,recovering}
   return ()=>clearTimeout(timer)
  },[hud.eventId])
  function audio(){
-  if(engine.current){engine.current.stop();engine.current=null}
-  else engine.current=motor()
-  volume(!!engine.current)
+  muted.current=sound
+  if(sound){engine.current?.stop();engine.current=null;volume(false)}
+  else{prepare();volume(true)}
  }
- const track=tracks[race.track],multiplayer=race.players.some(p=>!p.bot&&p.id!==player.id)
+ const track=tracks[race.track?.id??race.track],multiplayer=race.players.some(p=>!p.bot&&p.id!==player.id)
  useEffect(()=>{if(hud.remaining<=180&&chat)toggle(false)},[chat,hud.remaining])
  const final=useRef(null),done=useRef(null),activeRace=useRef(race)
  activeRace.current=race
@@ -107,16 +112,28 @@ function Road({race,player,packet,send,messages,quit,finish,complete,recovering}
   const value=on?ctrl.current|b:ctrl.current&~b
   if(value!==ctrl.current){ctrl.current=value;send({type:'input',value})}
  }
+ function useItem(slot){
+  const item=inventory.current[slot]
+  if(!item||final.current)return
+  send({type:'use',race:activeRace.current.id,id:item[0]})
+ }
  useEffect(()=>{
   const keys={ArrowLeft:1,KeyA:1,ArrowRight:2,KeyD:2,Space:4,ArrowDown:8,KeyS:8}
-  function change(e){if(e.target.tagName==='INPUT'||!keys[e.code])return;e.preventDefault();control(keys[e.code],e.type==='keydown')}
+  function change(e){
+   if(e.target.tagName==='INPUT')return
+   if(/^(Digit|Numpad)[123]$/.test(e.code)){
+    if(e.type==='keydown'&&!e.repeat)useItem(Number(e.code.slice(-1))-1)
+    return
+   }
+   if(!keys[e.code])return;e.preventDefault();control(keys[e.code],e.type==='keydown')}
   const reset=()=>{ctrl.current=0;send({type:'input',value:0})}
   window.addEventListener('keydown',change);window.addEventListener('keyup',change);window.addEventListener('blur',reset)
   return ()=>{window.removeEventListener('keydown',change);window.removeEventListener('keyup',change);window.removeEventListener('blur',reset)}
  },[send])
  useEffect(()=>{
   const players=race.players.map(x=>({...x})),me=players.find(x=>x.id===player.id)
-  const layout=makeTrack(race.track)
+  // Usar el trazado sorteado en el servidor, también al volver a la sala.
+  const layout=typeof race.track==='object'?{...race.track}:makeTrack(race.track)
   let view
   try{view=renderer(screen.current,layout,players)}catch(e){console.error(e);setFault(true);return}
   let id,last=0,frame=-1,arrival=null,lastPaint=null,wasCrossed=false
@@ -134,7 +151,10 @@ function Road({race,player,packet,send,messages,quit,finish,complete,recovering}
    const data=packet.current
    if(data&&data.frame!==frame){
     frame=data.frame;buffer.packet(data,t);lastPacket=t
+    if(Array.isArray(data.taken))layout.taken=data.taken
    }
+   if(activeRace.current!==race&&activeRace.current.track?.taken?.length>layout.taken.length)
+    layout.taken=activeRace.current.track.taken
    const delay=(activeRace.current.start-t)/1000
    const time=arrival?arrival.time:buffer.read(t)
    const result=final.current
@@ -162,7 +182,10 @@ function Road({race,player,packet,send,messages,quit,finish,complete,recovering}
    lastPaint={...focus}
    if(t-last>65||crossed&&!wasCrossed){
     last=t;wasCrossed=crossed
-    set({place:rank(players).indexOf(me)+1,energy:Math.floor(me.energy),coins:crossed?result.coins:me.coins,v:Math.floor(me.v*3.6),delay,progress:clamp(focus.d/track.length,0,1),remaining:Math.max(0,Math.ceil(track.length-focus.d)),crossed,time,syncing:!result&&delay<-.75&&t-(lastPacket||activeRace.current.start)>700,zone:segment(track,focus.d).kind,edge:openEdge(track,focus.d,-1)?openEdge(track,focus.d,1)?2:-1:openEdge(track,focus.d,1)?1:0,fall:me.fall,hit:me.hit,boost:me.boost,eventId:me.eventId,effect:me.effect,delta:me.delta})
+    inventory.current=me.belt
+    set({race:race.id,belt:me.belt,fx:me.fx,shield:me.shield,magnet:me.magnet,comet:me.comet,stun:me.stun,slow:me.slow,cooldown:me.cooldown,
+     rivals:players.filter(p=>p!==me&&!p.finished&&!p.quit&&!p.fall&&!p.stun&&!p.guard).map(p=>p.d-me.d),
+     place:rank(players).indexOf(me)+1,energy:Math.floor(me.energy),coins:crossed?result.coins:me.coins,v:Math.floor(me.v*3.6),delay,progress:clamp(focus.d/track.length,0,1),remaining:Math.max(0,Math.ceil(track.length-focus.d)),crossed,time,syncing:!result&&delay<-.75&&t-(lastPacket||activeRace.current.start)>700,zone:segment(track,focus.d).kind,edge:openEdge(track,focus.d,-1)?openEdge(track,focus.d,1)?2:-1:openEdge(track,focus.d,1)?1:0,fall:me.fall,hit:me.hit,boost:me.boost,eventId:me.eventId,effect:me.effect,delta:me.delta})
    }
    if(arrival&&arrival.elapsed>=arrivalDuration){stopped=true;cancelAnimationFrame(id);done.current(result.id)}
    }catch(e){
@@ -188,11 +211,12 @@ function Road({race,player,packet,send,messages,quit,finish,complete,recovering}
   {fault&&<div className="mk-restore" role="status">Recuperando la imagen… <button onClick={quit}>Salir</button></div>}
   {!finish&&hud.remaining>180&&hud.delay<=0&&hud.time>.8&&hud.edge!==0&&<div className="mk-edge" role="status">{hud.edge===2?'Puente · ambos lados':hud.edge===1?'Agua a la derecha →':'← Agua a la izquierda'}</div>}
   {hud.crossed&&finish&&<div className="mk-finish" role="status"><Flag/><b>¡Meta!</b><span>{finish.place}º de {finish.total} · {clock(finish.seconds)}</span></div>}
-  {!finish&&hud.remaining>45&&notice&&<div role="status"  className={'mk-pickup mk-'+notice.kind} key={notice.id}>{notice.name}</div>}
-  {hud.delay>0&&<div className="mk-count">{hud.delay>3.8?track.country:hud.delay>3?cars[player.car].name:Math.ceil(hud.delay)}</div>}
-  {!finish&&hud.progress<.015&&hud.delay<=0&&hud.time<.75&&<div className="mk-count">¡YA!</div>}
-  {!finish&&<><div className="mk-speed"><button onClick={audio} aria-label={sound?"Silenciar":"Activar sonido"}>{sound?<Volume2/>:<VolumeX/>}</button><span>{hud.v} km/h</span>{hud.hit>0?'¡Impacto!':hud.boost>0?'¡Turbo!':''}</div>
+  {!finish&&hud.remaining>45&&notice&&!hud.fx&&<div role="status"  className={'mk-pickup mk-'+notice.kind} key={notice.id}>{notice.name}</div>}
+  {hud.delay>3&&<div className="mk-count">{hud.delay>3.8?track.country:cars[player.car].name}</div>}
+  {!finish&&<StartLights delay={hud.delay} go={!race.resumed&&hud.delay>-.77}/>}
+  {!finish&&<><div className="mk-speed"><button data-mk-volume onClick={audio} aria-pressed={!sound} aria-label={sound?"Silenciar":"Activar sonido"} title={sound?"Silenciar":"Activar sonido"}>{sound?<Volume2/>:<VolumeX/>}</button><span>{hud.v} km/h</span>{hud.hit>0?'¡Impacto!':hud.boost>0?'¡Turbo!':''}</div>
   {multiplayer&&hud.remaining>180&&<div className="mk-talk"><button onClick={()=>toggle(!chat)} aria-label="Chat">{chat?<X/>:<MessageCircle/>}</button>{chat?<Chat send={send} messages={messages}/>:messages.slice(-1).map((m,i)=><span key={i}>{m.name}: {m.text}</span>)}</div>}
+  <PowerBar chat={chat} hud={hud} useItem={useItem} rivals={hud.rivals||[]}/>
   <div className="mk-controls">
    <button {...touch(1)} aria-label="Izquierda"><ChevronLeft/></button>
    <button {...touch(2)} aria-label="Derecha"><ChevronRight/></button>
@@ -254,6 +278,27 @@ function Opening({state,back,retry}){
 }
 export default function MathyKart({student,onBack}){
  const [state,update]=useState({me:null,online:[],rooms:[],room:null,used:0,track:0,car:0,soloBots:9,groupBots:0,finish:null,view:available?'connecting':'setup',scope:'group',messages:[]})
+ const engine=useRef(null)
+ const prepare=React.useCallback(()=>{
+  try{if(!engine.current)engine.current=motor();engine.current?.resume()}catch{engine.current=null}
+ },[])
+ // En móvil la autorización de audio se obtiene con un gesto real, antes
+ // de esperar al servidor. El silencio solo lo decide el botón de la carrera.
+ const muted=useRef(false)
+ useEffect(()=>{
+  const unlock=e=>{
+   if(e.isTrusted&&!muted.current&&!e.target.closest?.('[data-mk-volume]'))prepare()
+  }
+  const wake=()=>{if(!document.hidden&&!muted.current)engine.current?.resume()}
+  const actions=['pointerup','touchend','keydown','click']
+  for(const type of actions)document.addEventListener(type,unlock,{capture:true,passive:true})
+  document.addEventListener('visibilitychange',wake)
+  return ()=>{
+   for(const type of actions)document.removeEventListener(type,unlock,true)
+   document.removeEventListener('visibilitychange',wake)
+   engine.current?.stop();engine.current=null
+  }
+ },[prepare])
  const socket=useRef(null),frame=useRef(null),arrival=useRef(null),currentRace=useRef(null)
  const [err,error]=useState(''),[load,refresh]=useState(0)
  const patch=data=>update(s=>({...s,...data}))
@@ -264,7 +309,10 @@ export default function MathyKart({student,onBack}){
   currentRace.current=null
   patch({view:scene.receipt?'result':'waiting',finish:null,result:scene.receipt||scene.result})
  }
- const send=React.useCallback(a=>{error('');socket.current?.send(a)},[])
+ const send=React.useCallback(a=>{
+  if(['join','create','answer','start'].includes(a.type)){muted.current=false;prepare()}
+  error('');socket.current?.send(a)
+ },[prepare])
  useEffect(()=>{
   let cancelled=false
   const receive=m=>{
@@ -332,7 +380,7 @@ export default function MathyKart({student,onBack}){
  const panel=view==='track'||view==='car'
 
  return <main className="mk-shell">
- {view==='road'?<Road race={state.race} player={me} packet={frame} send={send} messages={state.messages} quit={quit} finish={state.finish} complete={complete} recovering={state.recovering}/>:<>
+ {view==='road'?<Road engine={engine} muted={muted} prepare={prepare} race={state.race} player={me} packet={frame} send={send} messages={state.messages} quit={quit} finish={state.finish} complete={complete} recovering={state.recovering}/>:<>
  <div className="mk-bg"/>
  <header>
   <button aria-label="Volver" onClick={close}><ArrowLeft/></button>
@@ -356,6 +404,7 @@ export default function MathyKart({student,onBack}){
     <button className="mk-party" disabled={!me||used>=50} onClick={()=>change('view','lobby')}><Users/>Jugar en grupo</button>
    </div>
    <small>Grupo: mínimo 3 alumnos. Todos deben acertar.</small>
+   <PowerGuide/>
   </section>
  </div>}
  {view!=='home'&&<div className="mk-center">

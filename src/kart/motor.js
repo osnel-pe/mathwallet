@@ -6,12 +6,23 @@ export function motor(){
  const Audio=window.AudioContext||window.webkitAudioContext
  if(!Audio)return null
  const ctx=new Audio(),bus=ctx.createGain(),compressor=ctx.createDynamicsCompressor()
- bus.gain.value=.6;bus.connect(compressor);compressor.connect(ctx.destination)
+ bus.gain.value=.88;bus.connect(compressor);compressor.connect(ctx.destination)
  const eng=ctx.createBufferSource(),amp=ctx.createGain()
  amp.gain.value=0;eng.connect(amp);amp.connect(bus)
  let sample,dead=false,prev=0,fx=0,race=null,count=4
- const resume=()=>{if(!dead&&ctx.state==='suspended')ctx.resume().catch(()=>{})}
+ const resume=()=>{
+  if(!dead&&ctx.state!=='running'&&ctx.state!=='closed')ctx.resume()?.catch(()=>{})
+ }
  resume()
+ // Motor de reserva local, audible aun si la descarga falla o tarda en decodificarse.
+ const backup=ctx.createBufferSource(),backupGain=ctx.createGain()
+ const rate=ctx.sampleRate,buffer=ctx.createBuffer(1,rate,rate),wave=buffer.getChannelData(0)
+ for(let i=0;i<wave.length;i++){
+  const angle=2*Math.PI*i/rate
+  wave[i]=.38*Math.sin(angle*81)+.21*Math.sin(angle*162)+.12*Math.sin(angle*243)+.08*Math.sin(angle*324)+.06*Math.sin(angle*407)
+ }
+ backup.buffer=buffer;backup.loop=true;backupGain.gain.value=0
+ backup.connect(backupGain);backupGain.connect(bus);backup.start()
  cache??=fetch(source).then(r=>{if(!r.ok)throw Error('Audio');return r.arrayBuffer()})
  cache.then(b=>ctx.decodeAudioData(b.slice(0))).then(b=>{
   if(dead||b.duration<3.5)return
@@ -25,7 +36,7 @@ export function motor(){
   g.gain.setValueAtTime(vol,t+len/speed*.55);g.gain.linearRampToValueAtTime(0,t+len/speed)
   s.start(t,at,len)
  }
- const rate=ctx.sampleRate,shot=ctx.createBuffer(1,Math.ceil(rate*.42),rate)
+ const shot=ctx.createBuffer(1,Math.ceil(rate*.42),rate)
  const data=shot.getChannelData(0)
  // Transitorio de percusión, cuerpo grave y dos reflexiones cortas.
  let seed=73
@@ -53,10 +64,17 @@ export function motor(){
   if(dead)return
   const t=ctx.currentTime
   if(race!==h.race){race=h.race;prev=fx=0;count=h.delay>0?4:0}
+  const speed=.66+h.v*.0031+((h.boost||h.comet)?.12:0)
+  const level=h.crossed?0:h.v?.45:.21
   if(sample){
-   eng.playbackRate.setTargetAtTime(.66+h.v*.0031+((h.boost||h.comet)?.12:0),t,.22)
-   amp.gain.setTargetAtTime(h.crossed?0:h.v?.4:.15,t,.17)
+   eng.playbackRate.setTargetAtTime(speed,t,.22)
+   amp.gain.setTargetAtTime(level,t,.12)
+   backupGain.gain.setTargetAtTime(0,t,.06)
+  }else{
+   backup.playbackRate.setTargetAtTime(speed,t,.17)
+   backupGain.gain.setTargetAtTime(level*.46,t,.09)
   }
+  if(ctx.state!=='running')return
   const next=Math.max(0,Math.ceil(h.delay))
   if(next<count&&next<=3){
    if(next===0){if(h.delay>-.85)burst(.92)}
@@ -70,7 +88,10 @@ export function motor(){
    else if(kind==='shield'||kind==='blocked')signal(460,1300,.32,.33)
    else if(kind==='comet')signal(160,1040,.46,.31)
    else if(kind==='magnet')signal(780,1500,.24,.32)
-   else if(kind==='store')signal(680,1270,.18,.29)
+   else if(kind==='store'){
+    const hz={nova:510,pulse:720,shield:910}[h.fx[2]]||680
+    signal(hz,hz*1.5,.18,.29)
+   }
    else signal(270,175,.12,.15)
    fx=h.fx[0]
   }
@@ -80,5 +101,9 @@ export function motor(){
    prev=h.eventId
   }
  }
- return {resume,update,idle:()=>amp.gain.setTargetAtTime(0,ctx.currentTime,.05),stop:()=>{dead=true;ctx.close().catch(()=>{})}}
+ return {resume,update,idle:()=>{
+  if(dead)return
+  amp.gain.setTargetAtTime(0,ctx.currentTime,.04)
+  backupGain.gain.setTargetAtTime(0,ctx.currentTime,.04)
+ },stop:()=>{if(!dead){dead=true;ctx.close().catch(()=>{})}}}
 }

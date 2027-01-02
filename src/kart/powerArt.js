@@ -57,7 +57,17 @@ export function capsules(){
   const g=c.createLinearGradient(-40,-58,30,60)
   g.addColorStop(0,'#ffffff');g.addColorStop(.45,color);g.addColorStop(1,color+'cb')
   ring(c,0,0,54,g);icon(c,k,color)
-  return [k,s]
+  // Rótulo legible antes del contacto, sin generar texto en cada cuadro.
+  const plate=document.createElement('canvas')
+  plate.width=246;plate.height=66
+  const g2=plate.getContext('2d')
+  g2.fillStyle='#07152cf5';g2.strokeStyle=color;g2.lineWidth=3
+  path(g2,'M25 2H221Q244 2 244 31Q244 59 221 59H139L123 65L107 59H25Q2 59 2 31Q2 2 25 2Z',g2.fillStyle,color,3)
+  g2.textAlign='center';g2.font='bold 31px Arial';g2.fillStyle='white'
+  g2.fillText(items[k].name,123,29)
+  g2.fillStyle=color;g2.font='bold 19px Arial'
+  g2.fillText(items[k].auto?'AUTOMÁTICO':'GUARDAR',123,51)
+  return [k,{orb:s,plate}]
  }))
 }
 export function aura(c,p,s,t,low){

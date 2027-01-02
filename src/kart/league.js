@@ -21,7 +21,7 @@ export function league(wallet,now=clockNow){
    send(p,'lobby',{online:online.map(short),rooms:available.map(r=>({id:r.id,track:r.track,host:r.owner.name,count:r.members.length,bots:r.bots,scope:r.scope})),room:p.room?{id:p.room.id,track:p.room.track,owner:p.room.owner.id,scope:p.room.scope,players:p.room.members.map(short),ready:p.room.members.filter(s=>s.ready&&!s.offline).map(s=>s.id),starting:p.room.starting,solo:p.room.solo,bots:p.room.bots}:null})
   }
  }
- const snapshot=r=>({id:r.id,frame:r.frame,players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false,x.eventId,x.effect,x.delta,x.fall,x.edge,x.belt.slice(),x.shield,x.magnet,x.comet,x.stun,x.slow,x.cooldown,x.fx,x.lap,x.flash,x.guard])})
+ const snapshot=r=>({id:r.id,frame:r.frame,taken:r.track.taken.slice(),players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false,x.eventId,x.effect,x.delta,x.fall,x.edge,x.belt.slice(),x.shield,x.magnet,x.comet,x.stun,x.slow,x.cooldown,x.fx,x.lap,x.flash,x.guard])})
  function detach(p){
   if(!p||people.get(p.id)!==p)return
   p.offline=now()+25000
@@ -91,13 +91,13 @@ export function league(wallet,now=clockNow){
    const raceId=r.folio
    const seed=wallet.seed()
    await wallet.reserve(raceId,members,r.track,r.solo)
-   const race={id:raceId,track:makeTrack(r.track),players:grid(members.map(short),seed,r.bots),start:now()+5500,frame:0,humans:members,chat:[]}
+   const race={id:raceId,track:makeTrack(r.track,seed),players:grid(members.map(short),seed,r.bots),start:now()+5500,frame:0,humans:members,chat:[]}
    rooms.delete(r.id)
    for(const p of members){
     p.used++;p.room=null;p.q=null;p.ready=false
     if(people.get(p.id)!==p){race.players.find(s=>s.id===p.id).quit=true;continue}
     p.race=race;status(p)
-    send(p,'start',{id:race.id,track:r.track,players:race.players,delay:5500})
+    send(p,'start',{id:race.id,track:race.track,players:race.players,delay:5500})
    }
    races.add(race)
   }finally{r.starting=false;list()}

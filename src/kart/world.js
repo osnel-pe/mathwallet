@@ -32,7 +32,7 @@ export function random(seed){
 }
 export const clamp=(x,l,h)=>Math.min(h,Math.max(l,x))
 export const lanes=[-.74,-.37,0,.37,.74]
-export function makeTrack(id){
+export function makeTrack(id,seed=0){
  const t=tracks[id],r=random(571+id*731),items=[],bends=[]
  for(let i=0;i<22;i++)bends.push((i%2?-1:1)*(.52+.62*r())*t.turn)
  let section=0
@@ -44,13 +44,22 @@ export function makeTrack(id){
   if(kind==='pad')items.push({d,x:lanes[(lane+2)%5],kind})
   if(kind==='block')items.push({d,x:lanes[(lane+2)%5],kind:'gift'})
  }
- // Filas de cápsulas separadas de monedas y obstáculos; iguales para todos.
- for(let d=50,row=0;d<t.length-110;d+=139,row++){
-  while(items.some(it=>Math.abs(it.d-d)<12))d+=4
-  for(let k=0;k<5;k++)items.push({d,x:lanes[k],kind:'power',power:kinds[(id+row*2+k)%5]})
+ // Un sorteo por carrera. No cambia las curvas, las monedas ni los obstáculos.
+ const draw=random((seed^0x6e21a2db)+id*733)
+ const bag=[]
+ let previous=-1
+ for(let d=125+Math.floor(draw()*95);d<t.length-145;d+=190+Math.floor(draw()*105)){
+  // Despejar la aproximación a cada cápsula. Nunca se alinean dos en la misma fila.
+  while(items.some(it=>Math.abs(it.d-d)<14))d+=3
+  if(d>=t.length-145)break
+  if(!bag.length)bag.push(...kinds)
+  const power=bag.splice(Math.floor(draw()*bag.length),1)[0]
+  const lane=(previous+1+Math.floor(draw()*(previous<0?5:4)))%5
+  previous=lane
+  items.push({d,x:lanes[lane],kind:'power',power})
  }
  items.sort((a,b)=>a.d-b.d)
- return {...t,bends,items}
+ return {...t,bends,items,taken:[]}
 }
 export function curve(track,d){
  if(d<55||d>=track.length-198)return 0
@@ -165,7 +174,11 @@ export function step(track,players,frame){
   while(p.lap<track.items.length&&track.items[p.lap].d<=p.d){
    const it=track.items[p.lap++]
    if(Math.abs(it.x-p.x)>.19&&!(it.kind==='gift'&&p.magnet))continue
-   if(it.kind==='power'){if(p.lastCapsule!==it.d){p.lastCapsule=it.d;collect(p,it)}continue}
+   if(it.kind==='power'){
+    // La cápsula es común a toda la parrilla, no una copia por piloto.
+    if(!track.taken.includes(p.lap)&&collect(p,it))track.taken.push(p.lap)
+    continue
+   }
    if(it.kind==='block'&&block(p))continue
    if(it.kind==='block'){p.hit=30;p.boost=0;event(p,'block')}
    if(it.kind==='pad'){p.boost=34;p.energy=Math.min(100,p.energy+10);event(p,'pad')}

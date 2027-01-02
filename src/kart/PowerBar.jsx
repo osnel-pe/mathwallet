@@ -5,10 +5,10 @@ const symbols={nova:Bomb,pulse:Radio,shield:Shield,comet:Orbit,magnet:Magnet}
 export function PowerGuide(){
  return <details className="mk-guide">
   <summary>Objetos de pista · hasta 3</summary>
-  <p>Recoge las cápsulas y toca su icono para usarlas. En teclado: 1, 2 o 3. Si no hay rival delante, conservas el ataque.</p>
+  <p>Cada cápsula se recoge una sola vez. Toca una ranura o pulsa 1, 2 o 3. Si no hay rival al alcance, conservas el ataque.</p>
   {kinds.map(k=>{
    const Symbol=symbols[k]
-   return <div key={k}><Symbol color={items[k].color}/><span><b>{items[k].name} · </b>{items[k].note}</span></div>
+   return <div key={k}><Symbol color={items[k].color}/><span><b>{items[k].name} · {items[k].auto?'Automático':'Se guarda'}</b> · {items[k].note}</span></div>
   })}
  </details>
 }
@@ -21,17 +21,20 @@ export function StartLights({delay,go}){
   {n===0&&<Flag/>}
  </div>
 }
-export function PowerBar({hud,useItem,rivals}){
+export function PowerBar({hud,useItem,rivals,chat}){
  const belt=hud.belt||[null,null,null]
  const locked=hud.delay>0||hud.stun||hud.fall||hud.cooldown
  const fx=hud.fx?powerNotice(hud.fx):null
  const active=['shield','magnet','comet','stun','slow'].filter(k=>hud[k]>0)
+ const itemKey=hud.fx?.[1]==='store'||hud.fx?.[1]==='full'?hud.fx[2]:hud.fx?.[1]
+ const Icon=symbols[itemKey]||symbols[active[0]]
  const status=active.map(k=>(items[k]?.name||(k==='stun'?'Aturdido':'Frenado'))+' '+(hud[k]/20).toFixed(1)+' s').join(' · ')
  return <>
   {hud.delay<=0&&(fx||status)&&<div className={'mk-power-alert'+(fx?.bad||hud.stun||hud.slow?' mk-danger':'')} style={{'--glow':fx?.color||items[active[0]]?.color||'#ff687c'}} role="status">
-   {fx&&<strong>{fx.text}</strong>}{status&&<small>{status}</small>}
+   {fx&&<strong>{Icon&&<Icon size={20}/>}{fx.text}</strong>}
+   {fx?.hint&&<small>{fx.hint}</small>}{status&&<small className="mk-effect-clock">{status}</small>}
   </div>}
-  <div className="mk-belt" role="group" aria-label="Objetos de carrera">
+  {!chat&&<div className="mk-belt" role="group" aria-label="Objetos de carrera">
    {belt.map((item,index)=>{
     const k=item?.[1],info=items[k],Symbol=symbols[k]||Plus
     const near=info?.reach&&rivals.some(q=>q>0&&q<=info.reach)
@@ -39,10 +42,10 @@ export function PowerBar({hud,useItem,rivals}){
      aria-label={info?'Usar '+info.name+' · '+info.note:'Ranura vacía '+(index+1)}
      title={info?.note} disabled={!item||!!locked} onClick={()=>useItem(index)}>
      <span><Symbol size={23} strokeWidth={2.4}/></span>
-     {info&&<b>{info.name}</b>}
+     {info&&<b>{info.name}</b>}{info&&<small>{k==='nova'?'Aturde':k==='pulse'?'Frena':'Protege'}</small>}
      {near&&<i aria-label="Rival al alcance"/>}
     </button>
    })}
-  </div>
+  </div>}
  </>
 }
