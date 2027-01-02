@@ -1,5 +1,8 @@
 import {gantry,board,finishBurst} from './finish.js'
-import {approach,signLayout} from './arrival.js'
+import {projection} from './projection.js'
+import {segment,openEdge} from './routes.js'
+import {roadArt} from './roadArt.js'
+import {signLayout} from './arrival.js'
 import {scenery,chassis,artworkReady} from './art.js'
 import {paint} from '../atelier/retrato'
 import {lookOf} from '../atelier/catalogo'
@@ -217,8 +220,12 @@ function pickup(kind){
  return s
 }
 export function renderer(screen,track,players){
- const c=screen.getContext('2d',{alpha:false}),sky=landscape(track)
+ const display=screen.getContext('2d',{alpha:false}),buffer=canvas(1,1)
+ const c=buffer.getContext('2d',{alpha:false}),sky=landscape(track),art=roadArt(track)
+ let low=false,quality=1,slowFrames=0
+ const water=c.createPattern(art.water,'repeat'),sand=c.createPattern(art.sand,'repeat')
  const sprites=players.map(p=>carSprite(p.car,p.avatar,false))
+ if(!display||!c)throw Error('Canvas no disponible')
  const gates=[gantry(true),gantry()]
  const roadside=canvas(512,512),edge=roadside.getContext('2d')
  const edgeNoise=random(150)
@@ -245,78 +252,101 @@ export function renderer(screen,track,players){
  const ground=skies[track.land][4],light=skies[track.land][5]
  const image=(s,x,y,w,h)=>c.drawImage(s,x-w/2,y-h,w,h)
  let w=0,h=0
+ let scale=0
  function size(){
   const W=screen.clientWidth,H=screen.clientHeight
-  if(!W||!H)return
-  if(w===W&&h===H)return
-  w=W;h=H
-  const d=Math.min(window.devicePixelRatio||1,3840/w,2160/h,Math.sqrt((W<820?2400000:6200000)/(w*h)))
-  screen.width=w*d;screen.height=h*d;c.setTransform(d,0,0,d,0,0)
+  if(!W||!H)return false
+  const maxPixels=(W<920?1380000:2650000)*quality
+  const d=Math.min(window.devicePixelRatio||1,3840/W,2160/H,Math.sqrt(maxPixels/(W*H)),low?1:2.3)
+  if(w===W&&h===H&&d===scale)return true
+  w=W;h=H;scale=d
+  buffer.width=Math.max(1,Math.round(w*d));buffer.height=Math.max(1,Math.round(h*d))
+  c.setTransform(buffer.width/w,0,0,buffer.height/h,0,0)
+  return true
  }
- const observer=new ResizeObserver(size);observer.observe(screen);size()
- function road(me,others,time,intro,end=0){
-  if(!w||!h)return
-  const {gap,blend,side:cameraSide,portrait}=approach(track,me,w,h)
-  const shot=intro>4.25?2:intro>3.18?1:0
-  const horizon=h*(portrait?.364:.368)
-  const depth=shot===2?23:shot===1?9.3:13+blend*3+end*7
-  const focus=me.d-depth
-  const side=shot===2?.42:shot===1?-.66:cameraSide
-  const base=h*(portrait?.75:.81)
-  const pitch=(base-horizon)*(13+blend*3+end*5)
-  const rw=(portrait?w*.54:Math.min(w*.42,h*.75))*(13+blend*1.4+end*3)
-  const pan=clamp(curve(track,me.d)*.32+Math.sin(me.d/479)*.18,-.45,.45)
-  const mist=dark?'#816dff':'#d1f8ff'
+ function road(me,others,time,intro,end=0,ms=16){
+  if(ms>32&&++slowFrames>=20&&!low){low=true;quality=.6}
+  if(ms<24)slowFrames=Math.max(0,slowFrames-2)
+  if(!size())return false
+  if(display.isContextLost?.()||c.isContextLost?.())return false
+  const {gap,portrait,focus,horizon,pieces,project:proj}=projection(track,me,w,h,intro,end,low)
+  const zone=segment(track,me.d)
+  const panAngle=curve(track,me.d)
+  const pan=clamp(panAngle*.22+Math.sin(me.d/479)*.16,-.45,.45)
+
   const crop=portrait?1140:1810
   c.drawImage(sky,(2200-crop)*(.5+pan),0,crop,600,0,0,w,horizon*1.14)
   const horizonTint=grad(c,0,horizon*.75,0,horizon+28,'#ffffff00',dark?'#7371ff46':'#e3feff4c')
   box(c,0,horizon*.75,w,horizon*.25+30,horizonTint)
-  box(c,0,horizon,w,h-horizon,ground)
-  const pieces=[],objects=new Map()
+  const atSea=zone.kind==='bridge'||zone.kind==='beach'||zone.kind==='river'
+  const floor=atSea?water:zone.kind==='city'?'#8296aa':ground
+  box(c,0,horizon,w,h-horizon,floor)
+  const glow=grad(c,0,horizon,0,horizon+90,'#eafaff22','#eafaff00')
+  box(c,0,horizon,w,90,glow)
+  const objects=new Map()
   let finishSign=null
-  let bend=0,dir=0
-  const view=123,unit=2,offset=focus-Math.floor(focus/unit)*unit
-  for(let i=2;i<=view;i++){
-   let z=i*unit-offset,d=z+focus
-   const weight=i===2?1-offset/unit:1
-   dir+=curve(track,d)*.0028*weight;bend+=dir*weight
-   const half=rw/z,mid=w/2+half*(bend-side)
-   const y=horizon+pitch/z
-   pieces.push({z,d,y,mid,half})
- }
- const proj=d=>{
-  const z=d-focus
-  if(z<4||z>=view*unit-2)return null
-  const pos=(z+offset)/unit-2,i=Math.floor(pos),a=pieces[i],b=pieces[i+1],t=pos-i
-  if(!a||!b)return null
-  return {z,d,y:a.y+(b.y-a.y)*t,mid:a.mid+(b.mid-a.mid)*t,half:rw/z}
- }
  function add(d,cb){
   let p=proj(d)
   if(!p)return
-  const i=Math.floor((p.z+offset)/unit)
+  const i=p.i
   if(!objects.has(i))objects.set(i,[])
   objects.get(i).push({p,cb})
  }
- for(let d=Math.ceil((focus+4)/26)*26;d<focus+view*2-3;d+=26){
-  const n=Math.floor(d/26)
-  if(Math.abs(d-track.length)<24)continue
-  if(d<15)continue
-  add(d,p=>{
-   for(let k of [-1,1]){
-    const x=p.mid+k*p.half*(1.52+Math.abs(Math.sin(n*.56))*.44)
-    const size=p.half*(1.04+(n%4)*.18)
-    image(trees[(n+4)%3],x,p.y,size*.72,size)
-    if(track.land==='costa'||track.land==='selva')for(let k=0;k<7;k++)circle(c,x+(k-3)*size*.04,p.y-size*.04,size*.052,k%2?'#ff3487':'#bc1970')
-   }
-  })
-  if(n%3===0)add(d+4,p=>{
-   for(let k of [-1,1]){
-    const x=p.mid+k*p.half*1.16,s=p.half
-    box(c,x-.012*s,p.y-s*.63,.024*s,s*.63,ink)
-    poly(c,track.id%2?'#ff3a84':'#08bbcc',x-.04*s,p.y-.69*s,x+.21*s*k,p.y-.61*s,x+.21*s*k,p.y-.43*s,x-.04*s,p.y-.49*s)
-    box(c,x-.02*s,p.y-.66*s,.04*s,.04*s,white)
-   }
+ const drawSprite=(sprite,x,y,width,height,side=1)=>{
+  if(x+width*.5<0||x-width*.5>w||height<2)return
+  if(side===1)image(sprite,x,y,width,height)
+  else{c.save();c.translate(x,0);c.scale(-1,1);image(sprite,0,y,width,height);c.restore()}
+ }
+ for(let d=Math.ceil((focus+5)/14)*14;d<focus+247;d+=14){
+  if(d<12||Math.abs(d-track.length)<25)continue
+  const n=Math.floor(d/14),a=segment(track,d)
+  if(a.kind==='bridge'){
+   if(n%6===0)add(d,p=>{
+    for(const k of [-1,1]){
+     const s=p.half,x=p.mid+k*1.28*s
+     drawSprite(art.pier,x,p.y,s*.245,s*1.6)
+     const to=proj(d+84)
+     if(to){
+      const x2=to.mid+k*1.28*to.half
+      c.strokeStyle='#d3f6ff';c.lineWidth=Math.max(1,s*.016);c.beginPath()
+      c.moveTo(x,p.y-s*1.55);c.quadraticCurveTo((x+x2)*.5,(p.y+to.y)*.5-s*.23,x2,to.y-to.half*1.55);c.stroke()
+      if(!low)for(let j=1;j<7;j++){
+       const q=proj(d+12*j);if(!q)continue
+       c.strokeStyle='#ccfaffb7';c.lineWidth=Math.max(.7,q.half*.009);c.beginPath()
+       c.moveTo(x,p.y-s*1.55);c.lineTo(q.mid+k*q.half*1.21,q.y-q.half*.08);c.stroke()
+      }
+     }
+    }
+   })
+  }else if(a.kind==='city'){
+   add(d,p=>{
+    const s=p.half
+    for(const k of [-1,1]){
+     const j=(n*3+track.id+(k===1?1:0))%4
+     const tall=1.72+.5*j+.45*Math.sin(n*.7)
+     drawSprite(art.towers[j],p.mid+s*k*(1.98+.28*Math.sin(n)),p.y,s*1.23,s*tall,k)
+     if(n%2===0)drawSprite(art.light,p.mid+s*k*1.31,p.y,s*.55,s*.97,-k)
+    }
+   })
+  }else{
+   if(n%2===0)add(d,p=>{
+    const s=p.half
+    for(const k of [-1,1]){
+     if(k===a.side)continue
+     const beach=a.kind==='beach'
+     const taller=a.kind==='hills'||a.kind==='river'
+     const height=taller?1.02+.54*Math.sin(n*.43):.48+.26*Math.sin(n*.84)
+     const sprite=art.dunes[beach||track.land==='desierto'?1:0]
+     drawSprite(sprite,p.mid+k*s*2.41,p.y,s*3.28,s*height,k)
+     const plant=beach||a.kind==='river'?art.trees[n%2]:trees[n%3]
+     if(n%4===0||taller)drawSprite(plant,p.mid+k*s*(1.45+.19*Math.sin(n)),p.y,s*(beach?.89:.66),s*(1.11+.15*Math.sin(n*.65)),k)
+    }
+   })
+  }
+  const bend=curve(track,d)
+  if(n%2===0&&Math.abs(bend)>.51)add(d+3,p=>{
+   const k=bend<0?1:-1,s=p.half
+   drawSprite(art.signs,p.mid+k*s*1.19,p.y-s*.09,s*.28,s*.16,-k)
   })
  }
  for(const d of [28,track.length])add(d,p=>{
@@ -329,9 +359,9 @@ export function renderer(screen,track,players){
    const sign=signLayout(p,w,h,gap)
    const base=sign.y+sign.height*.42
    // Mantener los pilares unidos al asfalto, incluso si el coche va por la orilla.
-   const pillar=Math.min(.36*s,w*.13)
+   const pillar=Math.min(.24*s,w*.09)
    for(const side of [-1,1]){
-    const x=p.mid+side*1.0*s-pillar*.5
+    const x=p.mid+side*1.19*s-pillar*.5
     c.drawImage(gates[1],side<0?0:1280,242,256,460,x,base,pillar,Math.max(1,p.y-base))
    }
    finishSign=sign
@@ -358,7 +388,7 @@ export function renderer(screen,track,players){
   }
  })
  for(const it of track.items){
-  if(it.d<me.d-1||it.d>focus+view*2)continue
+  if(it.d<me.d-1||it.d>focus+250)continue
   add(it.d,p=>{
    const x=p.mid+p.half*it.x,s=p.half*.37
    if(it.kind==='pad'){
@@ -381,10 +411,19 @@ export function renderer(screen,track,players){
   const own=p.id===me.id
   if(p.quit||(p.finished&&!own)||(!own&&end>0))continue
   add(own?me.d:p.d,q=>{
-   const x=q.mid+q.half*p.x,s=q.half*.45,y=q.y
+   const drop=p.fall?clamp(1-p.fall/25,0,1):0
+   const x=q.mid+q.half*(p.x+(p.edge||0)*drop*.9),s=q.half*.45,y=q.y+drop*q.half*.45
+   if(drop>.12){
+    const wave=drop*s*1.4
+    circle(c,x,y,wave,'#d4ffff94',wave*.33)
+    circle(c,x,y,wave*.84,'#1acbcc99',wave*.23)
+    for(let j=0;j<15;j++)circle(c,x+Math.cos(j*2.4)*wave,y-wave*(.2+Math.sin(j*3.1)**2),s*.036,'#edffffb9')
+    if(drop>.72)return
+   }
    if(x<-s||x>w+s||y>h+s*.65)return
    if(own)local={x,y,s}
    c.save();c.translate(x,y)
+   if(drop)c.globalAlpha=clamp(1-drop*1.35,0,1)
    circle(c,0,-s*.036,s*.48,'#091630b2',s*.085)
    if(p.boost){
     c.globalCompositeOperation='lighter'
@@ -394,7 +433,7 @@ export function renderer(screen,track,players){
     }
     c.globalCompositeOperation='source-over'
    }
-   c.rotate(-p.turn*.036)
+   c.rotate(-p.turn*.036+drop*(p.edge||0)*.85)
    image(sprites[p.slot],0,0,s,s*.84)
    c.restore()
    if(!p.bot&&s>14&&(!end||own))tags.push({p,x,y:y-s*.86,s,own})
@@ -417,34 +456,75 @@ export function renderer(screen,track,players){
  for(let i=pieces.length-2;i>=0;i--){
   const a=pieces[i],b=pieces[i+1],m=a.mid,n=b.mid,l=a.half,r=b.half,y=a.y,z=b.y
   function strip(s,t,col,high=0){
-   poly(c,col,m+l*s,y-high*l,m+l*t,y-high*l,n+r*t,z-high*r,n+r*s,z-high*r)
+   const pad=high?.42:.65
+   poly(c,col,m+l*s,y-high*l+pad,m+l*t,y-high*l+pad,n+r*t,z-high*r,n+r*s,z-high*r)
+  }
+  // Solape subpíxel de las bases: evita que el cielo o el agua asomen
+  // por el antialiasing entre dos polígonos contiguos.
+  function baseStrip(s,t,col){
+   poly(c,col,m+l*s,y+1.25,m+l*t,y+1.25,n+r*t,z-.25,n+r*s,z-.25)
   }
   const stripe=Math.floor(a.d/6)%2===0
-  strip(-20,20,ground)
-  strip(-20,20,verge)
-  if(stripe)strip(-20,20,light+'0e')
-  strip(-1,1,stripe?'#48536b':'#434e65')
-  strip(-.91,.91,dark?'#292646':'#384359')
-  strip(-.88,.88,stripe?'#ffffff04':'#0a132504')
-  strip(-.11,.11,'#ffffff06')
-  strip(-.91,.91,texture)
-  strip(-.87,-.68,'#0a0e2321');strip(.68,.87,'#0a0e2321')
-  for(const k of [-1,1]){
-   strip(k*.58,k*.625,'#080d171a');strip(k*.645,k*.655,'#0c0f201a')
-   strip(k*.785,k*.8,'#ffffff26')
-  }
-  for(let k of [-1,1]){
-   strip(k*.9,k*.915,white);strip(k*.915,k*1.01,stripe?'#f04546':white)
-   strip(k*1.01,k*1.09,ink)
-   strip(k*1.045,k*1.13,'#17263d',.08);strip(k*1.055,k*1.13,'#a1c0de',.11)
-   strip(k*1.04,k*1.12,stripe?cyan:'#fefeff',.124)
-   if(stripe)strip(k*1.04,k*1.12,'#11fffa66',.129)
-   strip(k*.825,k*.835,'#91ecfb88')
-   if(Math.floor(a.d/6)%2===0)strip(k*.37,k*.38,'#f5f9ff62')
-   if(a.d>track.length-150&&a.d<track.length+50){
-    strip(k*.91,k*.934,'#ffdb62')
-    strip(k*.945,k*.977,stripe?'#fdfcff':'#18263b')
+  const section=segment(track,a.d),kind=section.kind,bridge=kind==='bridge',city=kind==='city'
+  const d=(a.d+b.d)*.5
+  const far=a.z>178
+  if(bridge||kind==='river'||kind==='beach'){
+   if(!atSea)baseStrip(-20,20,water)
+   if(!bridge){
+    const k=-section.side
+    baseStrip(k*.92,k*20,kind==='beach'?sand:ground)
+    if(kind==='river')strip(k*.92,k*20,verge)
+    const wave=1.31+.11*Math.sin(d/7+time*1.6)
+    if(kind==='beach'){
+     baseStrip(-k*.91,-k*wave,sand)
+     strip(-k*wave,-k*(wave+.13),'#e2ffffb3')
+     strip(-k*(wave+.13),-k*(wave+.32),'#8bfcde85')
+    }else strip(-k*.98,-k*1.12,'#328d96')
    }
+  }else{
+   if(kind!==zone.kind||city)baseStrip(-20,20,city?'#8296aa':ground)
+   if(!city&&!low)strip(-20,20,verge)
+   if(stripe)strip(-20,20,light+'0e')
+  }
+  baseStrip(-1.03,1.03,city?'#84909e':'#47536a')
+  baseStrip(-.91,.91,dark?'#272940':city?'#303946':'#384352')
+  strip(-.89,.89,stripe?'#ffffff03':'#0a132506')
+  if(!low&&!far)strip(-.91,.91,texture)
+  if(far&&!bridge){
+   if(objects.has(i))for(const e of objects.get(i).sort((a,b)=>b.p.z-a.p.z))e.cb(e.p)
+   continue
+  }
+  if(!low)strip(-.12,.12,'#ffffff05')
+  for(const k of [-1,1]){
+   const risk=openEdge(track,d,k)
+   strip(k*.65,k*.84,'#08111f12')
+   strip(k*.84,k*.86,white)
+   strip(k*.9,k*.96,risk?'#ffc126':stripe?'#f04d46':white)
+   if(risk){
+    strip(k*.96,k*.995,stripe?'#151e2b':'#ffe454')
+    strip(k*.88,k*.9,'#151b2d')
+   }else{
+    strip(k*.96,k*1.08,city?'#b2bac0':'#23394a')
+    strip(k*1.01,k*1.105,'#14283c',.055)
+    strip(k*1.015,k*1.1,'#c7d5de',.076)
+    strip(k*1.012,k*1.096,stripe?cyan:'#e7f5ff',.088)
+   }
+   if(bridge){
+    baseStrip(k*1.03,k*1.21,'#354560')
+    strip(k*1.13,k*1.18,'#c6f8ff',.18)
+    if(Math.floor(a.d/2)%3===0){
+     strip(k*1.13,k*1.18,'#7292a9',.1)
+     const px=m+k*l*1.155
+     box(c,px-.016*l,y-l*.18,l*.032,l*.18,'#e7fbff')
+    }
+   }
+   if(city){baseStrip(k*1.08,k*1.43,'#abb9c9');strip(k*1.4,k*1.43,'#394963')}
+   if(stripe)strip(k*.32,k*.337,'#eef8ffcb')
+   if(d>track.length-150){strip(k*.9,k*.925,'#ffdb62');strip(k*.936,k*.974,stripe?'#fdfcff':'#18263b')}
+  }
+  if(city||bridge){
+   strip(-.012,.012,'#f4b831')
+   strip(-.025,-.018,'#ffda56');strip(.018,.025,'#ffda56')
   }
   // La franja se proyecta desde la distancia exacta de llegada, no desde
   // el múltiplo de dos más próximo. Cada baldosa conserva su posición.
@@ -461,11 +541,11 @@ export function renderer(screen,track,players){
     }
    }
   }
-  if(i<40&&Math.floor(a.d/2)%3===0)strip(-.9,.9,'#0c193508')
-  if(objects.has(i+2)){
-   for(const e of objects.get(i+2).sort((a,b)=>b.p.z-a.p.z))e.cb(e.p)
+
+  if(objects.has(i)){
+   for(const e of objects.get(i).sort((a,b)=>b.p.z-a.p.z))e.cb(e.p)
   }
-  if(i>24)box(c,0,z,w,y-z+1,mist+'19')
+
  }
  const rects=[]
  for(const tag of tags.sort((a,b)=>Number(b.own)-Number(a.own)||b.s-a.s)){
@@ -526,6 +606,12 @@ export function renderer(screen,track,players){
   c.restore()
  }
  if(end>0)finishBurst(c,w,h,end)
+ // Publicar únicamente un cuadro terminado. Cambiar la resolución del
+ // lienzo visible y copiar el cuadro en la misma tarea, sin ResizeObserver.
+ if(screen.width!==buffer.width)screen.width=buffer.width
+ if(screen.height!==buffer.height)screen.height=buffer.height
+ display.drawImage(buffer,0,0)
+ return true
  }
- return {road,dispose:()=>observer.disconnect()}
+ return {road,simplify:()=>{low=true;quality=.54},dispose:()=>{buffer.width=buffer.height=1}}
 }

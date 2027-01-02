@@ -1,3 +1,4 @@
+import {routeFor,segment,openEdge} from "./routes.js"
 // MathyKart · catálogo y simulación compartidos por el cliente y el servidor.
 export const cars=[
  ['Vértice','#05c9d5','#e7ffff',0],['Fuego','#fc3e32','#ffdc72',1],['Astra','#8e6aff','#ffffff',3],
@@ -20,7 +21,8 @@ const places=[
 ]
 export const tracks=places.map((s,id)=>{
  const [country,name,land]=s.split('|')
- return {id,country,name,land,length: 3500+id%7*31,turn: 0.75+id%6*.075}
+ const t={id,country,name,land,length:3500+id%7*31,turn:.85+id%6*.07}
+ return {...t,route:routeFor(t)}
 })
 export const tick=0.05, maxTicks=2400
 export function random(seed){
@@ -31,7 +33,7 @@ export const clamp=(x,l,h)=>Math.min(h,Math.max(l,x))
 export const lanes=[-.74,-.37,0,.37,.74]
 export function makeTrack(id){
  const t=tracks[id],r=random(571+id*731),items=[],bends=[]
- for(let i=0;i<18;i++)bends.push((i%2?-1:1)*(.18+.78*r())*t.turn)
+ for(let i=0;i<22;i++)bends.push((i%2?-1:1)*(.52+.62*r())*t.turn)
  let section=0
  for(let d=76;d<t.length-40;d+=39+Math.floor(22*r())){
   const lane=section===0?2:Math.floor(r()*5)
@@ -44,9 +46,10 @@ export function makeTrack(id){
  return {...t,bends,items}
 }
 export function curve(track,d){
- if(d<55||d>track.length-100)return 0
- const w=(d-55)/(track.length-155)*track.bends.length
- return track.bends[Math.floor(w)]*Math.sin(Math.PI*(w%1))**2
+ if(d<55||d>=track.length-198)return 0
+ const w=(d-55)/(track.length-253)*track.bends.length
+ const i=Math.min(track.bends.length-1,Math.floor(w))
+ return track.bends[i]*Math.sin(Math.PI*(w-i))**2
 }
 export const maxGrid=20,minSoloBots=9
 export const carWidth=.365,carLength=3.65
@@ -61,7 +64,7 @@ export function grid(humans,seed,bots=maxGrid-humans.length){
   const n=all.length
   all.push({id:'cpu'+n,bot:true,name:'',car:n%15,avatar:{modelo:n%2?'H':'M',look:{pelo:n%2?'fade':'bob',ropa:'bomber',piel:n%3?'blanco':'trigueno'}}})
  }
- return all.map((p,i)=>({...p,slot:i,d:-Math.floor(i/5)*6,x:lanes[(i+2)%5],v:0,energy:46,boost:0,hit:0,coins:0,lap:0,finished:0,turn:0,skill:33.6+r()*7.8,offset:r()*6,control:0,eventId:0,effect:null,delta:0,contact:0}))
+ return all.map((p,i)=>({...p,slot:i,d:-Math.floor(i/5)*6,x:lanes[(i+2)%5],v:0,energy:46,boost:0,hit:0,coins:0,lap:0,finished:0,turn:0,skill:33.6+r()*7.8,offset:r()*6,control:0,eventId:0,effect:null,delta:0,contact:0,fall:0,grace:0,edge:0}))
 }
 export function rank(players){
  return [...players].sort((a,b)=>a.quit!==b.quit&&(a.quit||b.quit)?a.quit?1:-1:a.finished&&b.finished?a.finished-b.finished:a.finished?-1:b.finished?1:b.d-a.d||a.slot-b.slot)
@@ -86,7 +89,7 @@ function moveSide(p,others,dx){
  const dest=clamp(p.x+dx,-1.06,1.06)
  let x=dest,hit=null
  for(const q of others){
-  if(q===p||Math.abs(q.d-p.d)>=carLength-.00001)continue
+  if(q===p||q.fall||Math.abs(q.d-p.d)>=carLength-.00001)continue
   if(dx>0&&q.x>p.x&&x>q.x-carWidth){x=q.x-carWidth;hit=q}
   if(dx<0&&q.x<p.x&&x<q.x+carWidth){x=q.x+carWidth;hit=q}
  }
@@ -100,10 +103,25 @@ export function step(track,players,frame){
   p.boost=Math.max(0,p.boost-1);p.hit=Math.max(0,p.hit-1)
  }
  for(const p of active){
+  if(p.fall){
+   p.fall--
+   if(p.fall)continue
+   // Reincorporación sin atravesar otro carro: elegir un carril libre
+   // o retroceder detrás del grupo si todos están ocupados.
+   const clear=x=>active.every(q=>p===q||q.fall||Math.abs(q.d-p.d)>=carLength||Math.abs(q.x-x)>=carWidth)
+   const lane=[0,-.37,.37,-.74,.74].find(clear)
+   if(lane===undefined){
+    p.d=Math.min(p.d,...active.filter(q=>p!==q&&!q.fall).map(q=>q.d-carLength-.01))
+    p.x=0
+   }else p.x=lane
+   p.v=14;p.turn=0;p.grace=25;p.hit=0;p.energy=Math.max(p.energy,20)
+   event(p,'return')
+  }
+  p.grace=Math.max(0,(p.grace||0)-1)
   const bend=curve(track,p.d)
   let aim=p.bot?clamp(lanes[(p.slot+2)%5]+.12*Math.sin(p.offset+p.d/49)+bend*.08,-.85,.85):0
   if(p.bot){
-   const slow=active.some(q=>q!==p&&q.d>p.d&&q.d-p.d<10&&Math.abs(q.x-p.x)<carWidth+.05&&q.v<p.skill+1)
+   const slow=active.some(q=>q!==p&&!q.fall&&q.d>p.d&&q.d-p.d<10&&Math.abs(q.x-p.x)<carWidth+.05&&q.v<p.skill+1)
    if(slow){
     const free=lanes.filter(x=>active.every(q=>q===p||q.d-p.d< -5||q.d-p.d>12||Math.abs(q.x-x)>carWidth+.02))
     if(free.length)aim=free.reduce((a,b)=>Math.abs(a-p.x)<Math.abs(b-p.x)?a:b)
@@ -112,6 +130,11 @@ export function step(track,players,frame){
   const steering=p.bot?(aim-p.x)*8:((p.control&1)?-1:0)+((p.control&2)?1:0)
   p.turn+=(steering-p.turn)*.25
   moveSide(p,active,tick*(1.25*p.turn-(p.bot?0:.48*bend)))
+  if(!p.bot&&!p.grace&&Math.abs(p.x)>=1.025&&openEdge(track,p.d,Math.sign(p.x))){
+   p.fall=25;p.edge=Math.sign(p.x);p.v=0;p.boost=0;p.hit=0;p.turn=0;p.control=0;p.turboQueued=false
+   event(p,segment(track,p.d).sea?'sea':'river')
+   continue
+  }
   p.energy=Math.min(100,p.energy+.31)
   if(!p.bot&&(p.turboQueued||p.control&4)&&p.energy>=28&&p.boost<=0){p.energy-=28;p.boost=29;event(p,'turbo')}
   p.turboQueued=false
@@ -122,10 +145,11 @@ export function step(track,players,frame){
  // Primero avanza el de delante. Se limita al que viene detrás a su parachoques.
  for(let i=0;i<active.length;i++){
   const p=active[i],old=p.d
+  if(p.fall)continue
   let dest=old+p.v*tick,obstacle=null
   for(let j=0;j<i;j++){
    const q=active[j]
-   if(q.finished||Math.abs(q.x-p.x)>=carWidth-.00001)continue
+   if(q.fall||q.finished||Math.abs(q.x-p.x)>=carWidth-.00001)continue
    if(dest>q.d-carLength){dest=q.d-carLength;obstacle=q}
   }
   if(obstacle){impact(p,obstacle);p.v=Math.min(p.v,obstacle.v)}

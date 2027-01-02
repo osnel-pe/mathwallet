@@ -151,11 +151,11 @@ const child=spawn(process.execPath,['--import',shim,'server.mjs'],{cwd:import.me
 child.stderr.pipe(process.stderr)
 const timeout=setTimeout(()=>{child.kill();rmSync(temp,{recursive:true,force:true});process.exit(2)},32000)
 await new Promise(res=>child.stdout.once('data',res))
-const client=id=>{
+const client=(id,rules=2)=>{
  let queue=[],waits=[]
  const ws=new WebSocket('ws://127.0.0.1:'+port+'/kart',{origin})
  const send=m=>ws.send(JSON.stringify(m))
- ws.on('open',()=>send({type:'perfil',version:3,id}))
+ ws.on('open',()=>send({type:'perfil',version:3,roadRules:rules,id}))
  ws.on('message',r=>{let m=JSON.parse(r),i=waits.findIndex(w=>w.f(m));if(i>-1)waits.splice(i,1)[0].resolve(m);else queue.push(m)})
  const get=(type,ok=()=>true)=>new Promise(resolve=>{
   const f=m=>m.type===type&&ok(m),i=queue.findIndex(f)
@@ -164,6 +164,8 @@ const client=id=>{
  return {send,get,ws}
 }
 try{
+ const stale=client(1,1)
+ assert.match((await stale.get('error')).message,/Actualiza/)
  const refused=client(21),bad=client(-1)
  for(const test of [refused,bad]) assert.equal((await test.get('error')).type,'error')
  console.log('OK · no admite perfiles inexistentes o ID no válido')
@@ -222,7 +224,7 @@ try{
  console.log('OK · tres clientes, preguntas independientes, misma parrilla, chat, emoji, turbo y estado compartido')
  a.ws.terminate();await new Promise(r=>setTimeout(r,250))
  const c=client(1),back=await c.get('start')
- assert.ok(back.resumed);assert.equal((await c.get('status')).used,1)
+ assert.ok(back.resumed);assert.equal(back.id,p.id);assert.equal((await c.get('status')).used,1)
  assert.ok((await c.get('frame')).frame>f.frame)
  c.ws.close();b.ws.close();third.ws.close()
  console.log('OK · reconexión a la misma carrera sin gastar un intento adicional')

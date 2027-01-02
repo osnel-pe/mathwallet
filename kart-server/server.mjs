@@ -1,6 +1,7 @@
 import {WebSocketServer} from 'ws'
 import {randomInt,randomUUID} from 'node:crypto'
 import {createServer} from 'node:http'
+import {roadRules} from '../src/kart/routes.js'
 import {league} from '../src/kart/league.js'
 const port=Number(process.env.PORT||8787),host='0.0.0.0'
 const origin=process.env.MATHYKART_ORIGIN?.trim().replace(/\/$/,'')
@@ -71,7 +72,7 @@ wss.on('connection',ws=>{
  ws.alive=true;ws.on('pong',()=>{ws.alive=true})
  const reply=m=>{
   if(ws.readyState!==1)return
-  if(m.type==='frame'&&ws.bufferedAmount>16000)return
+  if(m.type==='frame'&&ws.bufferedAmount>16000&&!m.players.some(p=>p[8]))return
   ws.send(JSON.stringify(m))
  }
  ws.on('error',()=>{})
@@ -89,7 +90,7 @@ wss.on('connection',ws=>{
    if(a.type==='login')throw Error('Actualiza MathWallet para entrar desde tu perfil.')
    if(checking||a.type!=='perfil'||!Number.isSafeInteger(a.id)||a.id<1)throw Error('Acceso no válido.')
    checking=true
-   if(a.version!==3)throw Error('Actualiza MathWallet para entrar a MathyKart.')
+   if(a.version!==3||a.roadRules!==roadRules)throw Error('Actualiza MathWallet para entrar a MathyKart.')
    const user=await rpc('v3_perfil_directo',{p_alumno:a.id})
    if(!user||Number(user.id)!==+a.id||![1,2].includes(user.grade)||!user.periodNumber)throw Error('No se encontró un perfil de alumno válido.')
    const previous=game.people.get(String(user.id))

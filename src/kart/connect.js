@@ -1,15 +1,17 @@
 // Solo se intenta conectar mientras el alumno tiene abierto MathyKart.
 // La primera conexión puede despertar una instancia gratuita de Render.
+import {roadRules} from './routes.js'
 const startupMs=135000
 const resumeMs=23500
 const attemptMs=23000
 
 export function online(url,user,receive){
- let active=true,socket,delay=1000,retry,timeout,started=false,latency=0,control=0
+ let active=true,socket,delay=1000,retry,timeout,started=false,latency=0,control=0,lastReply=0
  let deadline=Date.now()+startupMs,refused=false
  const transmit=a=>{if(socket?.readyState===1)socket.send(JSON.stringify(a))}
  const heartbeat=setInterval(()=>{
   if(!active||socket?.readyState!==1||!started||deadline)return
+  if(performance.now()-lastReply>5000){const ws=socket;disconnected(ws,1006);ws.close();return}
   transmit({type:'ping',at:performance.now()})
   if(control)transmit({type:'input',value:control})
  },550)
@@ -50,11 +52,14 @@ export function online(url,user,receive){
    disconnected(ws,1006)
   },Math.min(attemptMs,left))
   ws.onopen=()=>{
-   if(active&&ws===socket)transmit({type:'perfil',version:3,id:Number(user.id)})
+   if(active&&ws===socket)transmit({type:'perfil',version:3,roadRules,id:Number(user.id)})
   }
   ws.onmessage=e=>{
    if(!active||ws!==socket)return
-   const m=JSON.parse(e.data)
+   let m
+   try{m=JSON.parse(e.data)}catch{return}
+   if(!m||typeof m.type!=='string')return
+   lastReply=performance.now()
    if(m.type==='pong'){
     latency=performance.now()-m.at
     return
@@ -65,8 +70,8 @@ export function online(url,user,receive){
     return lost()
    }
    if(m.type==='status'){
-    if(m.version!==3||m.gridRules!==1){
-     receive({type:'error',message:'El servidor todavía no tiene la actualización de pistas y bots. Vuelve a intentar cuando termine el despliegue.'})
+    if(m.version!==3||m.gridRules!==1||m.roadRules!==roadRules){
+     receive({type:'error',message:'El servidor todavía no tiene la actualización de puentes y playas. Vuelve a intentar cuando termine el despliegue.'})
      return lost()
     }
     clearTimeout(timeout);started=true;deadline=0;delay=450

@@ -1,0 +1,48 @@
+MATHWALLET · MATHYKART — META Y CONTROL PARA DOCENTES
+Base: MathyKart-Metas-y-Bots ya instalado. Espera a que terminen las carreras.
+No cambies las variables, Render, las reglas de Mc ni el acceso por QR.
+
+A. PERMISO (Supabase, solo una vez)
+Antes de ejecutar: confirma que el registro público está desactivado y las
+cuentas de correo y contraseña sin rol son exclusivamente de docentes.
+Los alumnos de este proyecto entran por QR, sin cuenta de correo en Auth.
+Si hay también cuentas de otros usuarios sin rol o no sabes si el registro
+es público, no ejecutes el SQL. La parte visual (B) funciona por separado.
+El parche usa la función del calendario del parche 02 y el control de 09.
+1. En tu proyecto de MathWallet abre SQL Editor y crea una consulta nueva.
+2. Abre supabase/12_MathyKart_Todos_Docentes.sql en VS Code, copia TODO
+   hasta commit; inclusive, pega en la consulta vacía y pulsa Run.
+   No repitas los otros SQL. Si falla, conserva el mensaje completo.
+3. En otra consulta puedes comprobar el estado, sin modificarlo:
+   select public.mw_kart_estado();
+4. Entra con una cuenta docente distinta de la original, en Perfil del
+   maestro > Control de Mathy > MathyKart. Cierra, confirma y comprueba
+   desde otra sesión que no se pueda iniciar. Reabre al terminar la prueba.
+   Los juegos iniciados no se cancelan. Es un control para toda la escuela.
+   No se requiere que el maestro principal autorice a los demás.
+
+B. META (Vercel, vía GitHub)
+1. Haz una copia de tus archivos. Extrae el ZIP fuera de mathwallet.
+   Copia dentro de ~/mathwallet las carpetas src y supabase, combinándolas
+   con las existentes y reemplazando solo los archivos de este parche.
+   No borres ninguna carpeta. INSTALAR.txt es solo esta guía.
+2. En la terminal de tu Chromebook, ejecuta estas líneas por separado.
+   Si falla la compilación, no hagas el push. Antes de confirmar el commit,
+   verifica que no haya cambios ajenos preparados para la publicación.
+
+cd ~/mathwallet
+npm run build
+git add src/kart/arrival.js src/kart/paint.js src/kart/MathyKart.jsx src/kart/kart.css src/components/KartControl.jsx supabase/12_MathyKart_Todos_Docentes.sql
+git diff --cached --stat
+git commit -m "MathyKart: meta visible y control para docentes"
+git push origin main
+
+3. Espera la publicación de la nueva versión en Vercel. Prueba el enlace
+   en una ventana privada para descartar que se esté usando la versión
+   anterior. Si Render despliega al recibir cambios en main, espera a que
+   termine. Este parche no necesita modificar kart-server.
+4. Prueba una llegada pegado a un borde y otra en horizontal. Verás el
+   contador de distancia, la línea de cuadros y el arco. El chat se
+   recoge a 180 m. La animación dura unos 2,7 segundos antes del resultado.
+   Si el servidor marca fin por tiempo y no hubo cruce, no se simula
+   una llegada. El servidor conserva la posición, los premios y el tiempo.

@@ -32,7 +32,7 @@ export function motor(){
   if(count!==last&&count>=0&&count<=3)play(6.12,.34,3,count===0?1.42:.87)
   last=count
   if(h.eventId&&h.eventId!==prev){
-   const args={gift:[6.12,.68,10],boost:[8.22,.75,12],pad:[4.1,1.68,.74],turbo:[4.18,1.49,.76],block:[7.12,.59,2.4],bump:[7.12,.39,2.5,1.22],push:[4.1,.62,.85,1.23]}[h.effect]
+   const args={gift:[6.12,.68,10],boost:[8.22,.75,12],pad:[4.1,1.68,.74],turbo:[4.18,1.49,.76],block:[7.12,.59,2.4],bump:[7.12,.39,2.5,1.22],push:[4.1,.62,.85,1.23],sea:[7.12,.74,1.3,.71],river:[7.12,.74,1.3,.71],return:[8.22,.65,5]}[h.effect]
    if(args)play(...args)
    prev=h.eventId
   }

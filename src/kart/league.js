@@ -1,3 +1,4 @@
+import {roadRules} from './routes.js'
 import {grid,makeTrack,step,rank,tick,maxTicks,tracks,cars,maxGrid,minSoloBots} from './world.js'
 import {correct,prompt,question} from './questions.js'
 export const faces=['🏁','🔥','⚡','👏','🚀','😎','🤝','💪']
@@ -11,7 +12,7 @@ export const positionPrize=place=>Number.isInteger(place)&&place>=1&&place<=5?12
 export function league(wallet,now=clockNow){
  const people=new Map(),rooms=new Map(),races=new Set()
  const send=(p,type,data)=>p.send({type,...data})
- const status=p=>send(p,'status',{used:p.used,me:short(p),grade:p.grade,version:3,gridRules:1,period:p.period})
+ const status=p=>send(p,'status',{racing:!!p.race||!!p.pending||!!p.receipt,used:p.used,me:short(p),grade:p.grade,version:3,gridRules:1,roadRules,period:p.period})
  const list=()=>{
   for(const p of people.values()){
    if(p.race||p.pending)continue
@@ -20,7 +21,7 @@ export function league(wallet,now=clockNow){
    send(p,'lobby',{online:online.map(short),rooms:available.map(r=>({id:r.id,track:r.track,host:r.owner.name,count:r.members.length,bots:r.bots,scope:r.scope})),room:p.room?{id:p.room.id,track:p.room.track,owner:p.room.owner.id,scope:p.room.scope,players:p.room.members.map(short),ready:p.room.members.filter(s=>s.ready&&!s.offline).map(s=>s.id),starting:p.room.starting,solo:p.room.solo,bots:p.room.bots}:null})
   }
  }
- const snapshot=r=>({frame:r.frame,players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false,x.eventId,x.effect,x.delta])})
+ const snapshot=r=>({id:r.id,frame:r.frame,players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false,x.eventId,x.effect,x.delta,x.fall,x.edge])})
  function detach(p){
   if(!p||people.get(p.id)!==p)return
   p.offline=now()+25000
@@ -37,7 +38,7 @@ export function league(wallet,now=clockNow){
   p.offline=0;p.send=sendFn;status(p);list()
   if(p.race){
    const r=p.race
-   send(p,'start',{track:r.track,players:r.players,delay:Math.max(0,r.start-now()),resumed:true})
+   send(p,'start',{id:r.id,track:r.track,players:r.players,delay:Math.max(0,r.start-now()),resumed:true})
    if(r.frame)send(p,'frame',snapshot(r))
   }else if(p.pending){
    send(p,'finish',p.pending)
@@ -96,7 +97,7 @@ export function league(wallet,now=clockNow){
     p.used++;p.room=null;p.q=null;p.ready=false
     if(people.get(p.id)!==p){race.players.find(s=>s.id===p.id).quit=true;continue}
     p.race=race;status(p)
-    send(p,'start',{track:r.track,players:race.players,delay:5500})
+    send(p,'start',{id:race.id,track:r.track,players:race.players,delay:5500})
    }
    races.add(race)
   }finally{r.starting=false;list()}
