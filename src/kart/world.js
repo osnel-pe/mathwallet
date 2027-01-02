@@ -1,4 +1,5 @@
 import {routeFor,segment,openEdge} from "./routes.js"
+import {powers,tickPowers,kinds,collect,block} from './powers.js'
 // MathyKart · catálogo y simulación compartidos por el cliente y el servidor.
 export const cars=[
  ['Vértice','#05c9d5','#e7ffff',0],['Fuego','#fc3e32','#ffdc72',1],['Astra','#8e6aff','#ffffff',3],
@@ -43,6 +44,12 @@ export function makeTrack(id){
   if(kind==='pad')items.push({d,x:lanes[(lane+2)%5],kind})
   if(kind==='block')items.push({d,x:lanes[(lane+2)%5],kind:'gift'})
  }
+ // Filas de cápsulas separadas de monedas y obstáculos; iguales para todos.
+ for(let d=50,row=0;d<t.length-110;d+=139,row++){
+  while(items.some(it=>Math.abs(it.d-d)<12))d+=4
+  for(let k=0;k<5;k++)items.push({d,x:lanes[k],kind:'power',power:kinds[(id+row*2+k)%5]})
+ }
+ items.sort((a,b)=>a.d-b.d)
  return {...t,bends,items}
 }
 export function curve(track,d){
@@ -64,7 +71,7 @@ export function grid(humans,seed,bots=maxGrid-humans.length){
   const n=all.length
   all.push({id:'cpu'+n,bot:true,name:'',car:n%15,avatar:{modelo:n%2?'H':'M',look:{pelo:n%2?'fade':'bob',ropa:'bomber',piel:n%3?'blanco':'trigueno'}}})
  }
- return all.map((p,i)=>({...p,slot:i,d:-Math.floor(i/5)*6,x:lanes[(i+2)%5],v:0,energy:46,boost:0,hit:0,coins:0,lap:0,finished:0,turn:0,skill:33.6+r()*7.8,offset:r()*6,control:0,eventId:0,effect:null,delta:0,contact:0,fall:0,grace:0,edge:0}))
+ return all.map((p,i)=>({...p,...powers(),slot:i,d:-Math.floor(i/5)*6,x:lanes[(i+2)%5],v:0,energy:46,boost:0,hit:0,coins:0,lap:0,finished:0,turn:0,skill:33.6+r()*7.8,offset:r()*6,control:0,eventId:0,effect:null,delta:0,contact:0,fall:0,grace:0,edge:0}))
 }
 export function rank(players){
  return [...players].sort((a,b)=>a.quit!==b.quit&&(a.quit||b.quit)?a.quit?1:-1:a.finished&&b.finished?a.finished-b.finished:a.finished?-1:b.finished?1:b.d-a.d||a.slot-b.slot)
@@ -98,6 +105,7 @@ function moveSide(p,others,dx){
 }
 export function step(track,players,frame){
  const active=players.filter(p=>!p.finished&&!p.quit).sort((a,b)=>b.d-a.d||a.slot-b.slot)
+ tickPowers(active,frame)
  for(const p of active){
   p.contact=Math.max(0,(p.contact||0)-1)
   p.boost=Math.max(0,p.boost-1);p.hit=Math.max(0,p.hit-1)
@@ -127,19 +135,19 @@ export function step(track,players,frame){
     if(free.length)aim=free.reduce((a,b)=>Math.abs(a-p.x)<Math.abs(b-p.x)?a:b)
    }
   }
-  const steering=p.bot?(aim-p.x)*8:((p.control&1)?-1:0)+((p.control&2)?1:0)
+  const steering=p.stun?0:p.bot?(aim-p.x)*8:((p.control&1)?-1:0)+((p.control&2)?1:0)
   p.turn+=(steering-p.turn)*.25
-  moveSide(p,active,tick*(1.25*p.turn-(p.bot?0:.48*bend)))
+  if(!p.stun)moveSide(p,active,tick*(1.25*p.turn-(p.bot?0:.48*bend)))
   if(!p.bot&&!p.grace&&Math.abs(p.x)>=1.025&&openEdge(track,p.d,Math.sign(p.x))){
-   p.fall=25;p.edge=Math.sign(p.x);p.v=0;p.boost=0;p.hit=0;p.turn=0;p.control=0;p.turboQueued=false
+   p.shield=p.magnet=p.comet=p.stun=p.slow=0;p.fall=25;p.edge=Math.sign(p.x);p.v=0;p.boost=0;p.hit=0;p.turn=0;p.control=0;p.turboQueued=false
    event(p,segment(track,p.d).sea?'sea':'river')
    continue
   }
   p.energy=Math.min(100,p.energy+.31)
-  if(!p.bot&&(p.turboQueued||p.control&4)&&p.energy>=28&&p.boost<=0){p.energy-=28;p.boost=29;event(p,'turbo')}
+  if(!p.bot&&!p.stun&&!p.slow&&(p.turboQueued||p.control&4)&&p.energy>=28&&p.boost<=0){p.energy-=28;p.boost=29;event(p,'turbo')}
   p.turboQueued=false
-  if(p.bot&&frame%150===p.slot*5)p.boost=12
-  const target=(p.bot?p.skill:36.9)+(p.boost?10:0)-(p.hit?17:0)-(Math.abs(p.x)>.91?12:0)-(p.control&8?18:0)
+  if(p.bot&&!p.stun&&!p.slow&&frame%150===p.slot*5)p.boost=12
+  const target=p.stun?6:p.slow?18:(p.bot?p.skill:38)+(p.comet?13:p.boost?10:0)-(p.hit?17:0)-(Math.abs(p.x)>.91?12:0)-(p.control&8?18:0)
   p.v+=clamp(target-p.v,-2.5,1.7)
  }
  // Primero avanza el de delante. Se limita al que viene detrás a su parachoques.
@@ -156,7 +164,9 @@ export function step(track,players,frame){
   p.d=Math.max(old,dest)
   while(p.lap<track.items.length&&track.items[p.lap].d<=p.d){
    const it=track.items[p.lap++]
-   if(Math.abs(it.x-p.x)>.19)continue
+   if(Math.abs(it.x-p.x)>.19&&!(it.kind==='gift'&&p.magnet))continue
+   if(it.kind==='power'){if(p.lastCapsule!==it.d){p.lastCapsule=it.d;collect(p,it)}continue}
+   if(it.kind==='block'&&block(p))continue
    if(it.kind==='block'){p.hit=30;p.boost=0;event(p,'block')}
    if(it.kind==='pad'){p.boost=34;p.energy=Math.min(100,p.energy+10);event(p,'pad')}
    if(it.kind==='boost'){const old=p.energy;p.energy=Math.min(100,p.energy+38);event(p,'boost',Math.round(p.energy-old))}

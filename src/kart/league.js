@@ -21,13 +21,13 @@ export function league(wallet,now=clockNow){
    send(p,'lobby',{online:online.map(short),rooms:available.map(r=>({id:r.id,track:r.track,host:r.owner.name,count:r.members.length,bots:r.bots,scope:r.scope})),room:p.room?{id:p.room.id,track:p.room.track,owner:p.room.owner.id,scope:p.room.scope,players:p.room.members.map(short),ready:p.room.members.filter(s=>s.ready&&!s.offline).map(s=>s.id),starting:p.room.starting,solo:p.room.solo,bots:p.room.bots}:null})
   }
  }
- const snapshot=r=>({id:r.id,frame:r.frame,players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false,x.eventId,x.effect,x.delta,x.fall,x.edge])})
+ const snapshot=r=>({id:r.id,frame:r.frame,players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false,x.eventId,x.effect,x.delta,x.fall,x.edge,x.belt.slice(),x.shield,x.magnet,x.comet,x.stun,x.slow,x.cooldown,x.fx,x.lap,x.flash,x.guard])})
  function detach(p){
   if(!p||people.get(p.id)!==p)return
   p.offline=now()+25000
   p.send=()=>{}
   const driver=p.race?.players.find(x=>x.id===p.id)
-  if(driver){driver.control=0;driver.turboQueued=false}
+  if(driver){driver.control=0;driver.turboQueued=false;driver.use=null}
   list()
  }
  function attach(user,sendFn){
@@ -128,6 +128,12 @@ export function league(wallet,now=clockNow){
  async function act(p,a){
   if(!p||people.get(p.id)!==p||p.offline)return
   const type=a?.type
+  if(type==='use'){
+   const s=p.race?.players.find(x=>x.id===p.id)
+   if(s&&a.race===p.race.id&&now()>=p.race.start&&!s.use&&!s.fall&&!s.stun&&!s.cooldown&&
+      Number.isSafeInteger(a.id)&&s.belt.some(x=>x?.[0]===a.id))s.use=a.id
+   return
+  }
   if(type==='input'){
    const s=p.race?.players.find(x=>x.id===p.id)
    if(s&&Number.isInteger(a.value)){if(a.value&4)s.turboQueued=true;s.control=a.value&15;s.controlAt=now()}

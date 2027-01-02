@@ -1,3 +1,4 @@
+import {capsules,aura} from './powerArt.js'
 import {gantry,board,finishBurst} from './finish.js'
 import {projection} from './projection.js'
 import {segment,openEdge} from './routes.js'
@@ -247,6 +248,7 @@ export function renderer(screen,track,players){
  let fx=null,lastEvent=0
  const texture=c.createPattern(gravel,'repeat')
  const trees=[tree(track,0),tree(track,1),tree(track,2)]
+ const orbs=capsules()
  const pickups=Object.fromEntries(['block','boost','gift'].map(k=>[k,pickup(k)]))
  const dark=track.land==='neon'||track.land==='aurora'
  const tint=dark?'#6a89d3':'#e9fff8'
@@ -408,7 +410,15 @@ export function renderer(screen,track,players){
  for(const it of track.items){
   if(it.d<me.d-1||it.d>focus+250)continue
   add(it.d,p=>{
-   const x=p.mid+p.half*it.x,s=p.half*.37
+   const pull=me.magnet&&it.kind==='gift'?clamp((28-it.d+me.d)/28,0,1):0
+   const x=p.mid+p.half*(it.x+(me.x-it.x)*pull),s=p.half*.37
+   if(it.kind==='power'){
+    if(it.d<=me.d)return
+    const a=s*1.19
+    circle(c,x,p.y,s*.37,'#06152a98',s*.085)
+    image(orbs[it.power],x,p.y-s*(.14+.06*Math.sin(time*3+it.d)),a,a)
+    return
+   }
    if(it.kind==='pad'){
     const gl=grad(c,0,p.y-s*.44,0,p.y+s*.65,'#17ffff22','#4ffdfead','#0ae8ff42')
     poly(c,gl,x-s*.51,p.y-s*.44,x+s*.51,p.y-s*.44,x+s*.8,p.y+s*.63,x-s*.8,p.y+s*.63)
@@ -443,16 +453,18 @@ export function renderer(screen,track,players){
    c.save();c.translate(x,y)
    if(drop)c.globalAlpha=clamp(1-drop*1.35,0,1)
    circle(c,0,-s*.036,s*.48,'#091630b2',s*.085)
-   if(p.boost){
+   if(p.boost||p.comet){
     c.globalCompositeOperation='lighter'
     for(let k of [-1,1]){
-     let g=grad(c,0,-.13*s,0,s*.25,white,cyan,'#008cff00')
-     poly(c,g,k*.15*s-s*.054,-.13*s,k*.15*s+s*.054,-.13*s,k*.15*s,s*.23)
+     const length=p.comet?.63:.25
+     let g=grad(c,0,-.13*s,0,s*length,white,cyan,'#008cff00')
+     poly(c,g,k*.15*s-s*.054,-.13*s,k*.15*s+s*.054,-.13*s,k*.15*s,s*length)
     }
     c.globalCompositeOperation='source-over'
    }
    c.rotate(-p.turn*.036+drop*(p.edge||0)*.85)
    image(sprites[p.slot],0,0,s,s*.84)
+   aura(c,p,s,time,low)
    c.restore()
    if(!p.bot&&s>14&&(!end||own))tags.push({p,x,y:y-s*.86,s,own})
    const hit=contacts.get(p.id)
@@ -609,7 +621,7 @@ export function renderer(screen,track,players){
   }
   c.restore()
  }
- if(me.boost||me.hit){
+ if(me.boost||me.comet||me.hit){
   c.save();c.globalAlpha=.34
   const r=random(115)
   for(let i=0;i<24;i++){

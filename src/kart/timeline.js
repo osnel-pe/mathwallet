@@ -2,7 +2,7 @@ import {clamp,tick} from './world.js'
 // Buffer común de interpolación. Ningún coche se extrapola solo.
 export function timeline(players,delay=100){
  let frames=[],cursor=-1,stamp=0,period=0,latest=0,prev=0
- const keys=['d','x','v','boost','hit','coins','energy','turn','finished','quit','eventId','effect','delta','fall','edge']
+ const keys=['d','x','v','boost','hit','coins','energy','turn','finished','quit','eventId','effect','delta','fall','edge','belt','shield','magnet','comet','stun','slow','cooldown','fx','lap','flash','guard']
  const packet=(frame,t)=>{
   if(!Number.isSafeInteger(frame?.frame)||!Array.isArray(frame.players)||frame.players.length!==players.length||frame.frame<=latest)return
   if(frame.players.some(a=>!Array.isArray(a)||a.length<13||![0,1,2,3,4,5,6,7,8,10,12].every(i=>Number.isFinite(a[i]))||Math.abs(a[0])>5000||Math.abs(a[1])>1.1))return
@@ -41,6 +41,9 @@ export function timeline(players,delay=100){
    const state=mix>=1?y:x
    for(const k of [3,4,5,6,8,9,10,11,12])p[keys[k]]=state[k]
    p.fall=state[13]||0;p.edge=state[14]||0
+   p.belt=state[15]||[null,null,null]
+   for(let k=16;k<=21;k++)p[keys[k]]=state[k]||0
+   p.fx=state[22]||null;p.lap=state[23]||0;p.flash=state[24]||0;p.guard=state[25]||0
   }
   return cursor*tick
  }
