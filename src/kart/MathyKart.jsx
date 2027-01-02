@@ -266,11 +266,11 @@ function Opening({state,back,retry}){
  },[])
  const profile=state.phase==='profile'
  const ready=state.health==='ready'
- const title=profile?'Verificando tu perfil':ready?'Abriendo la sala':seconds>=6?'Iniciando el servidor':'Conectando a MathyKart'
+ const title=state.phase==='releasing'?'Recuperando tu conexión':profile?'Verificando tu perfil':ready?'Abriendo la sala':seconds>=6?'Iniciando el servidor':'Conectando a MathyKart'
  return <section className="mk-panel mk-opening">
   <div className="mk-radio" aria-hidden="true"><Radio/></div>
   <h2 role="status">{title}</h2>
-  <p>{profile?'La sala ya respondió. Estamos consultando tu grupo y tus carreras.':ready?'El servidor está activo. Falta conectar con la sala.':'Si es la primera carrera después de una pausa, Render puede tardar alrededor de un minuto.'}</p>
+  <p>{state.phase==='releasing'?'Estamos esperando que se cierre la conexión anterior. No se iniciará otra carrera.':profile?'La sala ya respondió. Estamos consultando tu grupo y tus carreras.':ready?'El servidor está activo. Falta conectar con la sala.':'Si es la primera carrera después de una pausa, Render puede tardar alrededor de un minuto.'}</p>
   <div className="mk-conn-time"><Timer/>{seconds} s de {startupMs/1000} s · Intento {state.attempt||1}</div>
   <button onClick={back}>Volver a mis juegos</button>
   {seconds>=12&&<button onClick={retry}>Reintentar ahora</button>}
@@ -355,7 +355,10 @@ export default function MathyKart({student,onBack}){
     else if(m.seconds&&currentRace.current&&frame.current){
      arrival.current={id:m.id,receipt:m,result:m}
      patch({finish:m,result:m})
-    }else patch({view:'result',result:m,finish:null})
+    }else{
+     currentRace.current=null;frame.current=null
+     patch({view:'result',result:m,finish:null})
+    }
    }
   }
   function connect(){
@@ -372,7 +375,11 @@ export default function MathyKart({student,onBack}){
  },[student.id,load])
  const {view,car,track,me,used,room,grade,scope,result}=state
  const avatar=me?.avatar
- const back=()=>{if(room)send({type:'leave'});patch({view:'home',tip:''});error('')}
+ const back=()=>{
+  if(view==='result'&&result)send({type:'ackResult',id:result.id})
+  if(room)send({type:'leave'})
+  patch({view:'home',tip:'',result:null,finish:null});error('')
+ }
  const create=solo=>send({type:'create',car,track,scope,solo,bots:solo?state.soloBots:state.groupBots})
  const quit=()=>{if(confirm('¿Abandonar? Se conserva la pregunta y las monedas recogidas, sin bono de puesto.'))onBack?.()}
  const close=()=>{if(view==='road'&&!state.finish)quit();else if(['lost','setup','connecting','home','waiting'].includes(view))onBack?.();else back()}
@@ -438,7 +445,7 @@ export default function MathyKart({student,onBack}){
     <div className="mk-row">Bono por puesto <b>+{result.bonus} Mc</b></div>
     <button className="mk-go" onClick={back}>Volver al garaje <ArrowRight/></button>
   </div>}
-  {view==='lost'&&<div className="mk-panel"><h2>Conexión de MathyKart</h2><p>{err}</p><button className="mk-go" onClick={()=>refresh(n=>n+1)}>Reintentar</button><button onClick={close}>Volver a mis juegos</button></div>}
+  {view==='lost'&&<div className="mk-panel"><h2>Conexión de MathyKart</h2><p>{err}</p>{!err.startsWith('MathyKart continúa')&&<button className="mk-go" onClick={()=>refresh(n=>n+1)}>Reintentar</button>}<button onClick={close}>Volver a mis juegos</button></div>}
  </div>}
  </>}
  {state.recovering&&<div className="mk-reconnect" role="status"><Radio/> Reconectando a la sala…</div>}

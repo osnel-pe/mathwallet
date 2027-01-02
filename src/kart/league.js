@@ -15,27 +15,41 @@ export function league(wallet,now=clockNow){
  const status=p=>send(p,'status',{racing:!!p.race||!!p.pending||!!p.receipt,used:p.used,me:short(p),grade:p.grade,version:3,gridRules:1,roadRules,period:p.period})
  const list=()=>{
   for(const p of people.values()){
-   if(p.race||p.pending)continue
+   if(p.race||p.pending||p.offline)continue
    const online=Array.from(people.values()).filter(x=>x.grade===p.grade&&x.period===p.period&&!x.race&&!x.pending&&!x.offline)
    const available=Array.from(rooms.values()).filter(r=>!r.solo&&r.owner.grade===p.grade&&r.owner.period===p.period&&(r.scope==='grade'||r.owner.group===p.group)&&!r.starting&&r.members.length+r.bots<maxGrid)
    send(p,'lobby',{online:online.map(short),rooms:available.map(r=>({id:r.id,track:r.track,host:r.owner.name,count:r.members.length,bots:r.bots,scope:r.scope})),room:p.room?{id:p.room.id,track:p.room.track,owner:p.room.owner.id,scope:p.room.scope,players:p.room.members.map(short),ready:p.room.members.filter(s=>s.ready&&!s.offline).map(s=>s.id),starting:p.room.starting,solo:p.room.solo,bots:p.room.bots}:null})
   }
  }
  const snapshot=r=>({id:r.id,frame:r.frame,taken:r.track.taken.slice(),players:r.players.map(x=>[x.d,x.x,x.v,x.boost,x.hit,x.coins,x.energy,x.turn,x.finished,x.quit||false,x.eventId,x.effect,x.delta,x.fall,x.edge,x.belt.slice(),x.shield,x.magnet,x.comet,x.stun,x.slow,x.cooldown,x.fx,x.lap,x.flash,x.guard])})
+ function resetDriver(p){
+  const driver=p.race?.players.find(x=>x.id===p.id)
+  if(driver){driver.control=0;driver.turboQueued=false;driver.use=null}
+ }
  function detach(p){
   if(!p||people.get(p.id)!==p)return
   p.offline=now()+25000
   p.send=()=>{}
-  const driver=p.race?.players.find(x=>x.id===p.id)
-  if(driver){driver.control=0;driver.turboQueued=false;driver.use=null}
+  resetDriver(p)
   list()
  }
- function attach(user,sendFn){
+ function attach(user,sendFn,tab){
   const p=people.get(String(user.id))
-  if(!p)return add(user,sendFn)
-  if(p.offline&&!p.pending&&p.offline<=now()){remove(p);if(!people.has(p.id))return add(user,sendFn)}
-  demand(p.offline&&(p.offline>now()||p.pending)&&p.period===user.period&&p.group===user.group,'Este piloto ya tiene MathyKart abierto.')
-  p.offline=0;p.send=sendFn;status(p);list()
+  if(!p)return add(user,sendFn,tab)
+  if(p.offline&&!p.pending&&p.offline<=now()){remove(p);if(!people.has(p.id))return add(user,sendFn,tab)}
+  demand(p.period===user.period&&p.group===user.group,'El grupo o el periodo del piloto cambió. Revisa tu perfil.')
+  // Una recarga puede abrir el nuevo socket antes de que llegue el cierre viejo.
+  // Nunca tomar el mando de otra pestaña activa solo por conocer el ID.
+  const sameTab=!!tab&&tab===p.tab
+  const finished=!!p.receipt&&!p.pending&&!p.race&&!p.room&&!p.busy
+  if(!p.offline&&!sameTab&&!finished){
+   throw Object.assign(Error('Este piloto ya tiene MathyKart abierto.'),{code:'pilot_busy'})
+  }
+  const previous=p.send
+  p.offline=0;p.send=sendFn;p.tab=tab
+  resetDriver(p)
+  if(previous!==sendFn)previous({type:'replaced'})
+  status(p);list()
   if(p.race){
    const r=p.race
    send(p,'start',{id:r.id,track:r.track,players:r.players,delay:Math.max(0,r.start-now()),resumed:true})
@@ -56,10 +70,10 @@ export function league(wallet,now=clockNow){
   if(!r.members.length)rooms.delete(r.id)
   else if(r.owner===p)r.owner=r.members[0]
  }
- function add(user,sendFn){
+ function add(user,sendFn,tab){
   const id=String(user.id)
   demand(!people.has(id),'Este piloto ya tiene MathyKart abierto.')
-  const p={...user,id,car:0,send:sendFn,lastChat:0,ready:false}
+  const p={...user,id,car:0,send:sendFn,tab,lastChat:0,ready:false}
   people.set(id,p);status(p);list()
   return p
  }
@@ -128,6 +142,10 @@ export function league(wallet,now=clockNow){
  async function act(p,a){
   if(!p||people.get(p.id)!==p||p.offline)return
   const type=a?.type
+  if(type==='ackResult'){
+   if(p.receipt?.id===a.id)p.receipt=null
+   return
+  }
   if(type==='use'){
    const s=p.race?.players.find(x=>x.id===p.id)
    if(s&&a.race===p.race.id&&now()>=p.race.start&&!s.use&&!s.fall&&!s.stun&&!s.cooldown&&
@@ -155,10 +173,11 @@ export function league(wallet,now=clockNow){
    if(type==='leave'){leave(p);list();return}
    demand(p.used<fee,'Ya corriste las 50 carreras del periodo.')
    if(type==='create'||type==='join'){
+    const owner=p.send
     await checkAccess()
+    if(owner!==p.send)return
     demand(!p.offline&&people.get(p.id)===p,'La conexión se ha cerrado.')
     demand(!p.room&&cars[a.car]&&Number.isInteger(a.car),'Elige primero un coche.')
-    p.car=a.car;p.receipt=null
     let r
     if(type==='create'){
      demand(tracks[a.track]&&Number.isInteger(a.track),'Elige una pista.')
@@ -171,6 +190,7 @@ export function league(wallet,now=clockNow){
      r=rooms.get(a.id)
      demand(r&&!r.solo&&!r.starting&&r.members.length+r.bots<maxGrid&&r.owner.grade===p.grade&&r.owner.period===p.period&&(r.scope==='grade'||r.owner.group===p.group),'Esa sala no está disponible.')
     }
+    p.car=a.car;p.receipt=null
     r.members.push(p);p.room=r;p.ready=false
     p.q=question(p.grade,wallet.seed(),p.used)
     send(p,'gate',{q:prompt(p.q),track:r.track});list()
@@ -194,7 +214,7 @@ export function league(wallet,now=clockNow){
  function pulse(){
   for(const p of people.values()){
    if(p.pending&&p.retryAt<=now()&&!p.settling)void finish(p)
-   if(p.offline&&p.offline<=now()&&!p.pending)remove(p)
+   if(p.offline&&p.offline<=now()&&!p.pending&&!p.room?.starting)remove(p)
    else if(p.race){
     const s=p.race.players.find(x=>x.id===p.id)
     if(s?.control&&now()-s.controlAt>1600)s.control=0

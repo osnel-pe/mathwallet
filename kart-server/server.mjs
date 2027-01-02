@@ -85,15 +85,23 @@ wss.on('connection',ws=>{
   if(ws.readyState!==1)return
   if(m.type==='frame'&&ws.bufferedAmount>16000&&!m.players.some(p=>p[8]))return
   ws.send(JSON.stringify(m))
+  if(m.type==='replaced')ws.close(4001,'Nueva conexión')
  }
  ws.on('error',()=>{})
- ws.on('close',()=>{clearTimeout(timeout);if(ws.explicit)game.remove(player);else game.detach(player)})
+ // El socket sustituido no puede desconectar ni abandonar la nueva partida.
+ const owns=()=>player&&player.send===reply&&game.people.get(player.id)===player
+ ws.on('close',()=>{
+  clearTimeout(timeout)
+  if(!owns())return
+  if(ws.explicit)game.remove(player);else game.detach(player)
+ })
  ws.on('message',async data=>{
   if(Date.now()-last>1000){count=0;last=Date.now()}
   if(++count>45){ws.close(1008);return}
   try{
    const a=JSON.parse(data.toString())
    if(player){
+    if(!owns())return
     if(a.type==='exit'){ws.explicit=true;game.remove(player);ws.close(1000);return}
     if(a.type==='ping'){reply({type:'pong',at:a.at});return}
     await game.act(player,a);return
@@ -101,15 +109,17 @@ wss.on('connection',ws=>{
    if(a.type==='login')throw Error('Actualiza MathWallet para entrar desde tu perfil.')
    if(checking||a.type!=='perfil'||!Number.isSafeInteger(a.id)||a.id<1)throw Error('Acceso no válido.')
    checking=true
+   if(a.tab!==undefined&&!(typeof a.tab==='string'&&/^[0-9a-f]{32}$/.test(a.tab)))throw Error('Sesión de pestaña inválida.')
    if(a.version!==3||a.roadRules!==roadRules)throw Error('Actualiza MathWallet para entrar a MathyKart. La versión de las pistas no coincide.')
    const user=await rpc('v3_perfil_directo',{p_alumno:a.id})
    if(!user||Number(user.id)!==+a.id||![1,2].includes(user.grade)||!user.periodNumber)throw Error('No se encontró un perfil de alumno válido.')
    const previous=game.people.get(String(user.id))
    if(!previous?.race&&!previous?.pending&&!(await access()).abierto)throw Error('MathyKart está cerrado por el maestro.')
    if(ws.readyState!==1)return
-   player=game.attach(user,reply);clearTimeout(timeout)
+   player=game.attach(user,reply,a.tab);clearTimeout(timeout)
   }catch(err){
-   reply({type:'error',message:err instanceof SyntaxError?'Formato incorrecto.':['TimeoutError','AbortError','TypeError'].includes(err.name)?'MathWallet no respondió a tiempo. Vuelve a intentarlo.':err.message})
+   if(player&&!owns())return
+   reply({type:'error',code:err.code==='pilot_busy'?'pilot_busy':undefined,message:err instanceof SyntaxError?'Formato incorrecto.':['TimeoutError','AbortError','TypeError'].includes(err.name)?'MathWallet no respondió a tiempo. Vuelve a intentarlo.':err.message})
    if(!player)ws.close(1008)
   }
  })
